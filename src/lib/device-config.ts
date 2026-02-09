@@ -1,6 +1,6 @@
 /**
  * Device configuration for the kiosk entry device.
- * Stores server connection settings and device identity in localStorage.
+ * Supports both public URL and intranet IP address connections.
  */
 
 export interface DeviceConfig {
@@ -16,6 +16,11 @@ export interface DeviceConfig {
   autoResetSeconds: number;
   welcomeMessage: string;
   isConfigured: boolean;
+  // Network mode
+  connectionType: 'url' | 'ip';
+  serverIp: string;
+  serverPort: string;
+  useHttps: boolean;
 }
 
 const STORAGE_KEY = 'myde-device-config';
@@ -33,6 +38,10 @@ const defaultConfig: DeviceConfig = {
   autoResetSeconds: 3,
   welcomeMessage: 'Welcome to MYDE Ghana',
   isConfigured: false,
+  connectionType: 'url',
+  serverIp: '',
+  serverPort: '8080',
+  useHttps: false,
 };
 
 export function getDeviceConfig(): DeviceConfig {
@@ -55,14 +64,39 @@ export function clearDeviceConfig(): void {
   localStorage.removeItem(STORAGE_KEY);
 }
 
-export async function testServerConnection(url: string, apiKey: string): Promise<{ success: boolean; message: string }> {
-  // Mock — in production this would ping the admin server's health endpoint
-  await new Promise(r => setTimeout(r, 1500));
-  if (!url || !url.startsWith('http')) {
-    return { success: false, message: 'Invalid server URL' };
+/** Resolve the effective server URL from either direct URL or IP config */
+export function getEffectiveServerUrl(config: DeviceConfig): string {
+  if (config.connectionType === 'ip') {
+    const protocol = config.useHttps ? 'https' : 'http';
+    const port = config.serverPort ? `:${config.serverPort}` : '';
+    return `${protocol}://${config.serverIp}${port}`;
   }
+  return config.serverUrl;
+}
+
+export async function testServerConnection(config: DeviceConfig): Promise<{ success: boolean; message: string }> {
+  const url = getEffectiveServerUrl(config);
+  const apiKey = config.apiKey;
+
+  if (!url) return { success: false, message: 'Server address is required' };
+
+  // Validate URL or IP format
+  if (config.connectionType === 'ip') {
+    const ipRegex = /^(\d{1,3}\.){3}\d{1,3}$/;
+    if (!ipRegex.test(config.serverIp)) {
+      return { success: false, message: 'Invalid IP address format (e.g. 192.168.1.100)' };
+    }
+  } else {
+    if (!url.startsWith('http')) {
+      return { success: false, message: 'URL must start with http:// or https://' };
+    }
+  }
+
   if (!apiKey || apiKey.length < 8) {
     return { success: false, message: 'API key must be at least 8 characters' };
   }
+
+  // Mock connection test — in production, ping the server health endpoint
+  await new Promise(r => setTimeout(r, 1500));
   return { success: true, message: `Connected to ${url}` };
 }

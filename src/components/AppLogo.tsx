@@ -1,4 +1,4 @@
-import logo from '@/assets/myde_ghana_logo.avif';
+import logo from '@/assets/myde_ghana_logo.png';
 
 interface AppLogoProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
@@ -7,18 +7,26 @@ interface AppLogoProps {
 }
 
 const sizeMap = {
-  sm: 'w-8 h-8',
-  md: 'w-10 h-10',
-  lg: 'w-14 h-14',
-  xl: 'w-24 h-24',
+  sm: 'w-10 h-10',
+  md: 'w-14 h-14',
+  lg: 'w-20 h-20',
+  xl: 'w-28 h-28',
 };
 
 export default function AppLogo({ size = 'md', showText = true, className = '' }: AppLogoProps) {
   return (
     <div className={`flex items-center gap-3 ${className}`}>
-      <img src={logo} alt="Ministry of Development Ghana" className={`${sizeMap[size]} rounded-lg object-contain shrink-0`} />
+      <img
+        src={logo}
+        alt="Ministry of Youth Development & Empowerment — Republic of Ghana"
+        className={`${sizeMap[size]} object-contain shrink-0`}
+        style={{ minWidth: size === 'sm' ? 40 : size === 'md' ? 56 : size === 'lg' ? 80 : 112, minHeight: size === 'sm' ? 40 : size === 'md' ? 56 : size === 'lg' ? 80 : 112 }}
+      />
       {showText && (
-        <span className="font-semibold text-sm truncate">MYDE Ghana</span>
+        <div className="flex flex-col">
+          <span className="font-bold text-sm leading-tight">MYDE Ghana</span>
+          <span className="text-[10px] text-muted-foreground leading-tight">Entry Management System</span>
+        </div>
       )}
     </div>
   );
