@@ -13,6 +13,7 @@ import {
   Briefcase,
   Users,
   Settings,
+  Cloud,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,10 +25,14 @@ import EmployeeSearch from '@/components/EmployeeSearch';
 import ConnectionStatus from '@/components/ConnectionStatus';
 import QrScanner from '@/components/QrScanner';
 import FaceCamera from '@/components/FaceCamera';
+import SyncDashboard from '@/components/SyncDashboard';
+import SettingsPinGate from '@/components/SettingsPinGate';
+import KioskLockScreen from '@/components/KioskLockScreen';
 import { employees } from '@/lib/mock-data';
 import { guestRegistrations } from '@/lib/guest-registration';
 import { addCheckIn } from '@/lib/offline-store';
 import { getDeviceConfig } from '@/lib/device-config';
+import { soundButtonPress, soundCheckIn, soundCheckOut, soundError, hapticLight } from '@/lib/haptics';
 
 type UserType = null | 'employee' | 'guest';
 type CheckMethod = null | 'qr' | 'face' | 'pin';
@@ -77,9 +82,14 @@ function KioskButton({ icon: Icon, title, subtitle, onClick, variant = 'default'
     accent: 'text-accent-foreground',
   };
 
+  const handleClick = () => {
+    soundButtonPress();
+    onClick();
+  };
+
   return (
     <button
-      onClick={onClick}
+      onClick={handleClick}
       className="w-full flex items-center gap-5 p-5 sm:p-6 rounded-2xl border bg-card hover:shadow-lg hover:border-primary/20 active:scale-[0.97] transition-all touch-manipulation shadow-sm"
     >
       <div className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl ${bgMap[variant]} flex items-center justify-center shrink-0 shadow-sm`}>
@@ -105,6 +115,8 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   const [successMode, setSuccessMode] = useState<FlowMode>('check-in');
   const [successName, setSuccessName] = useState('Sarah Johnson');
   const [successIsGuest, setSuccessIsGuest] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [settingsGateOpen, setSettingsGateOpen] = useState(false);
 
   // Guest flow
   const [guestCheckInMethod, setGuestCheckInMethod] = useState<GuestCheckInMethod>(null);
@@ -157,10 +169,10 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     setSuccessIsGuest(false);
     setSuccessMode(mode!);
     setSuccess(true);
+    if (mode === 'check-in') soundCheckIn(); else soundCheckOut();
   };
 
   const handleQrScanned = useCallback((code: string) => {
-    // Try matching to employee or guest QR
     const guestReg = guestRegistrations.find(
       r => r.qrCode.toUpperCase() === code.trim().toUpperCase() && r.status === 'active'
     );
@@ -177,25 +189,25 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
       setSuccessIsGuest(true);
       setSuccessMode('check-in');
       setSuccess(true);
+      soundCheckIn();
       return;
     }
-    // Fallback: treat as employee QR
     handleEmployeeSuccess('Employee (QR)', 'qr');
   }, [mode]);
 
   const handleFaceCaptured = useCallback((imageData: string) => {
-    // In production: send imageData to server for face matching
     addCheckIn({
       type: mode === 'check-in' ? 'employee-check-in' : 'employee-check-out',
       personName: 'Employee (Face ID)',
       personType: 'employee',
       method: 'face',
-      faceImageData: imageData.slice(0, 100), // Don't store full image in localStorage
+      faceImageData: imageData.slice(0, 100),
     });
     setSuccessName('Employee (Face ID)');
     setSuccessIsGuest(false);
     setSuccessMode(mode!);
     setSuccess(true);
+    if (mode === 'check-in') soundCheckIn(); else soundCheckOut();
   }, [mode]);
 
   const handleGuestQrScan = () => {
@@ -215,8 +227,10 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
       setSuccessIsGuest(true);
       setSuccessMode('check-in');
       setSuccess(true);
+      soundCheckIn();
     } else {
       setGuestQrError('Invalid or expired QR code. Please try again or sign in manually.');
+      soundError();
     }
   };
 
@@ -227,9 +241,9 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
       personName: guestName,
       personType: 'guest',
       method: 'form',
-      guestCompany: guestCompany,
-      guestPhone: guestPhone,
-      guestPurpose: guestPurpose,
+      guestCompany,
+      guestPhone,
+      guestPurpose,
       hostEmployeeId: guestHost,
       hostEmployeeName: guestHostName,
       notes: guestNotes,
@@ -238,6 +252,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     setSuccessIsGuest(true);
     setSuccessMode('check-in');
     setSuccess(true);
+    soundCheckIn();
   };
 
   const handleGuestCheckOut = (e: React.FormEvent) => {
@@ -252,6 +267,15 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     setSuccessIsGuest(true);
     setSuccessMode('check-out');
     setSuccess(true);
+    soundCheckOut();
+  };
+
+  const handleOpenSettings = () => {
+    if (config.settingsPin) {
+      setSettingsGateOpen(true);
+    } else {
+      onOpenSettings?.();
+    }
   };
 
   // ── Success screen ──
@@ -284,19 +308,28 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
 
   return (
     <div className="h-screen flex flex-col bg-background p-6 sm:p-10 md:p-14 lg:p-16 relative safe-area-top safe-area-bottom">
-      {/* Top bar — settings + connection status */}
+      {/* Top bar — settings + connection status + sync */}
       {!userType && !mode && !method && (
         <div className="absolute top-4 left-4 right-4 sm:top-6 sm:left-6 sm:right-6 flex items-center justify-between z-10">
           <ConnectionStatus />
-          {onOpenSettings && (
+          <div className="flex items-center gap-2">
             <button
-              onClick={onOpenSettings}
+              onClick={() => { hapticLight(); setSyncOpen(true); }}
               className="p-3 rounded-xl bg-card/80 backdrop-blur border text-muted-foreground hover:text-foreground transition-all touch-manipulation shadow-sm"
-              aria-label="Device settings"
+              aria-label="Sync status"
             >
-              <Settings className="w-5 h-5" />
+              <Cloud className="w-5 h-5" />
             </button>
-          )}
+            {onOpenSettings && (
+              <button
+                onClick={handleOpenSettings}
+                className="p-3 rounded-xl bg-card/80 backdrop-blur border text-muted-foreground hover:text-foreground transition-all touch-manipulation shadow-sm"
+                aria-label="Device settings"
+              >
+                <Settings className="w-5 h-5" />
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -304,6 +337,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
       {(userType || mode || method || guestCheckInMethod) && (
         <button
           onClick={() => {
+            hapticLight();
             if (method) setMethod(null);
             else if (guestCheckInMethod) setGuestCheckInMethod(null);
             else if (mode) setMode(null);
@@ -317,7 +351,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
 
       <div className="flex-1 flex flex-col items-center justify-center">
         <div className="mb-8 sm:mb-10 flex justify-center">
-          <AppLogo size="xl" showText={false} className="justify-center" />
+          <AppLogo size="xl" showText={false} className="justify-center" floating />
         </div>
 
         <div className="w-full max-w-lg mx-auto space-y-8 px-2 sm:px-0">
@@ -412,7 +446,6 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
                 <h2 className="text-xl sm:text-2xl font-bold">Scan or Enter QR Code</h2>
                 <QrScanner onScan={(code) => {
                   setGuestQrInput(code);
-                  // Auto-verify
                   const found = guestRegistrations.find(
                     r => r.qrCode.toUpperCase() === code.trim().toUpperCase() && r.status === 'active'
                   );
@@ -429,8 +462,10 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
                     setSuccessIsGuest(true);
                     setSuccessMode('check-in');
                     setSuccess(true);
+                    soundCheckIn();
                   } else {
                     setGuestQrError('QR code not recognized');
+                    soundError();
                   }
                 }} />
                 <div className="text-muted-foreground text-sm font-medium">— or enter code manually —</div>
@@ -535,6 +570,18 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
 
       {/* Activity panel */}
       <KioskActivityPanel />
+
+      {/* Sync dashboard */}
+      <SyncDashboard open={syncOpen} onClose={() => setSyncOpen(false)} />
+
+      {/* Settings PIN gate */}
+      {settingsGateOpen && config.settingsPin && (
+        <SettingsPinGate
+          settingsPin={config.settingsPin}
+          onUnlocked={() => { setSettingsGateOpen(false); onOpenSettings?.(); }}
+          onCancel={() => setSettingsGateOpen(false)}
+        />
+      )}
     </div>
   );
 }
