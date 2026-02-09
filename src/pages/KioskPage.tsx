@@ -12,6 +12,7 @@ import {
   Building2,
   Briefcase,
   Users,
+  Settings,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -72,7 +73,11 @@ function MethodButton({ icon: Icon, title, subtitle, onClick }: { icon: React.El
   );
 }
 
-export default function KioskPage() {
+interface KioskPageProps {
+  onOpenSettings?: () => void;
+}
+
+export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   const [userType, setUserType] = useState<UserType>(null);
   const [mode, setMode] = useState<FlowMode | null>(null);
   const [method, setMethod] = useState<CheckMethod>(null);
@@ -182,7 +187,17 @@ export default function KioskPage() {
   }
 
   return (
-    <div className="h-screen flex flex-col bg-background p-6 sm:p-10 md:p-14 lg:p-16 relative">
+    <div className="h-screen flex flex-col bg-background p-6 sm:p-10 md:p-14 lg:p-16 relative safe-area-top safe-area-bottom">
+      {/* Settings gear — top right, only on home screen */}
+      {!userType && !mode && !method && onOpenSettings && (
+        <button
+          onClick={onOpenSettings}
+          className="absolute top-6 right-6 sm:top-8 sm:right-8 p-2.5 rounded-xl bg-card/80 backdrop-blur border text-muted-foreground hover:text-foreground transition-all touch-manipulation z-10"
+          aria-label="Device settings"
+        >
+          <Settings className="w-5 h-5" />
+        </button>
+      )}
       {/* Top-left Back button — visible when navigated past home */}
       {(userType || mode || method || guestCheckInMethod) && (
         <button
