@@ -4,6 +4,7 @@ interface AppLogoProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
   showText?: boolean;
   className?: string;
+  floating?: boolean;
 }
 
 const sizeMap = {
@@ -13,13 +14,13 @@ const sizeMap = {
   xl: 'w-28 h-28',
 };
 
-export default function AppLogo({ size = 'md', showText = true, className = '' }: AppLogoProps) {
+export default function AppLogo({ size = 'md', showText = true, className = '', floating = false }: AppLogoProps) {
   return (
     <div className={`flex items-center gap-3 ${className}`}>
       <img
         src={logo}
         alt="Ministry of Youth Development & Empowerment — Republic of Ghana"
-        className={`${sizeMap[size]} object-contain shrink-0`}
+        className={`${sizeMap[size]} object-contain shrink-0 ${floating ? 'animate-float' : ''}`}
         style={{ minWidth: size === 'sm' ? 40 : size === 'md' ? 56 : size === 'lg' ? 80 : 112, minHeight: size === 'sm' ? 40 : size === 'md' ? 56 : size === 'lg' ? 80 : 112 }}
       />
       {showText && (

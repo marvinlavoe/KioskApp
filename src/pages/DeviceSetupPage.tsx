@@ -384,12 +384,36 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
                 </div>
               </div>
 
+              {/* Settings PIN */}
+              <div className="space-y-3 pt-2 border-t">
+                <div>
+                  <label className="text-sm font-semibold mb-1.5 block">Settings PIN *</label>
+                  <div className="relative">
+                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                    <Input
+                      type="password"
+                      placeholder="Enter 4-6 digit PIN"
+                      value={config.settingsPin}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                        update({ settingsPin: val });
+                      }}
+                      inputMode="numeric"
+                      className="text-base h-12 pl-10 rounded-xl font-mono tracking-widest"
+                    />
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-1.5">Required to access settings and unlock kiosk mode</p>
+                </div>
+                <FeatureToggle icon={Lock} title="Kiosk Lock Mode" description="Lock screen prevents exiting the app" checked={config.kioskLockEnabled} onChange={(v) => update({ kioskLockEnabled: v })} />
+              </div>
+
               <div className="flex gap-3">
                 <Button variant="outline" onClick={() => setStep('device')} className="flex-1 h-12 rounded-xl text-base font-semibold touch-manipulation">
                   Back
                 </Button>
                 <Button
                   onClick={handleSave}
+                  disabled={!config.settingsPin || config.settingsPin.length < 4}
                   size="lg"
                   className="flex-1 teams-gradient text-primary-foreground border-0 h-12 rounded-xl text-base font-bold touch-manipulation shadow-lg"
                 >

@@ -21,6 +21,9 @@ export interface DeviceConfig {
   serverIp: string;
   serverPort: string;
   useHttps: boolean;
+  // Settings protection
+  settingsPin: string;
+  kioskLockEnabled: boolean;
 }
 
 const STORAGE_KEY = 'myde-device-config';
@@ -42,6 +45,8 @@ const defaultConfig: DeviceConfig = {
   serverIp: '',
   serverPort: '8080',
   useHttps: false,
+  settingsPin: '',
+  kioskLockEnabled: false,
 };
 
 export function getDeviceConfig(): DeviceConfig {

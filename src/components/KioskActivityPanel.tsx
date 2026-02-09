@@ -54,10 +54,10 @@ export default function KioskActivityPanel() {
 
   return (
     <>
-      {/* Toggle button - always visible */}
+      {/* Toggle button - bottom right */}
       <button
         onClick={() => setOpen(!open)}
-        className="fixed right-4 top-4 z-50 p-3 rounded-xl bg-card border shadow-lg hover:shadow-xl active:scale-95 transition-all touch-manipulation"
+        className="fixed right-4 bottom-4 z-50 p-3 rounded-xl bg-card border shadow-lg hover:shadow-xl active:scale-95 transition-all touch-manipulation"
         aria-label={open ? 'Close activity panel' : 'Open activity panel'}
       >
         {open ? (
