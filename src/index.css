@@ -1,0 +1,95 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 30 7% 95%;
+    --foreground: 20 6% 14%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 20 6% 14%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 20 6% 14%;
+
+    --primary: 237 35% 53%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 30 7% 93%;
+    --secondary-foreground: 20 6% 14%;
+
+    --muted: 30 5% 90%;
+    --muted-foreground: 20 4% 44%;
+
+    --accent: 237 35% 95%;
+    --accent-foreground: 237 35% 53%;
+
+    --destructive: 7 64% 49%;
+    --destructive-foreground: 0 0% 100%;
+
+    --success: 142 71% 45%;
+    --success-foreground: 0 0% 100%;
+
+    --warning: 38 92% 50%;
+    --warning-foreground: 0 0% 100%;
+
+    --info: 235 72% 70%;
+    --info-foreground: 0 0% 100%;
+
+    --teams-purple: 237 35% 53%;
+    --teams-dark: 237 45% 35%;
+    --teams-hover: 237 42% 45%;
+    --teams-light: 237 35% 95%;
+    --teams-ocean: 234 45% 50%;
+    --teams-slate: 235 72% 70%;
+    --teams-iris: 234 45% 55%;
+    --teams-notification: 10 60% 49%;
+
+    --border: 30 7% 88%;
+    --input: 30 7% 88%;
+    --ring: 237 35% 53%;
+
+    --radius: 0.5rem;
+
+    --sidebar-background: 237 45% 22%;
+    --sidebar-foreground: 30 7% 92%;
+    --sidebar-primary: 237 35% 53%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 237 35% 30%;
+    --sidebar-accent-foreground: 30 7% 92%;
+    --sidebar-border: 237 30% 28%;
+    --sidebar-ring: 237 35% 53%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  }
+}
+
+@layer utilities {
+  .teams-gradient {
+    background: linear-gradient(135deg, hsl(237 35% 53%), hsl(235 72% 70%));
+  }
+
+  .teams-card {
+    @apply bg-card rounded-lg border shadow-sm transition-shadow hover:shadow-md;
+  }
+
+  .kiosk-glow {
+    box-shadow: 0 0 40px hsl(237 35% 53% / 0.15);
+  }
+
+  .stat-card {
+    @apply bg-card rounded-xl border p-6 transition-all duration-200 hover:shadow-lg;
+  }
+}
