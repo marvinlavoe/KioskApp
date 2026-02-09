@@ -90,6 +90,24 @@
   }
 
   .stat-card {
-    @apply bg-card rounded-xl border p-6 transition-all duration-200 hover:shadow-lg;
+    @apply bg-card rounded-xl border p-4 sm:p-6 transition-all duration-200 hover:shadow-lg;
+  }
+
+  .safe-area-top {
+    padding-top: env(safe-area-inset-top);
+  }
+
+  .safe-area-bottom {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* Capacitor/mobile overrides */
+@supports (padding: env(safe-area-inset-top)) {
+  .safe-area-top {
+    padding-top: env(safe-area-inset-top);
+  }
+  .safe-area-bottom {
+    padding-bottom: env(safe-area-inset-bottom);
   }
 }

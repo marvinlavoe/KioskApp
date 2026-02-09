@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import StatusBadge from '@/components/StatusBadge';
 import RealTimeDashboard from '@/components/RealTimeDashboard';
+import { WeeklyAttendanceChart, MonthlyTrendChart, StatusPieChart, CheckInDistributionChart } from '@/components/DashboardCharts';
 import { dashboardStats, employees, attendanceRecords } from '@/lib/mock-data';
 
 const departments = ['All', 'Engineering', 'Design', 'Marketing', 'HR', 'Finance', 'Sales'];
@@ -35,7 +36,7 @@ export default function AdminDashboard() {
     const onLeave = filteredEmployees.filter((e) => e.status === 'on-leave').length;
     const absent = filteredEmployees.filter((e) => e.status === 'absent').length;
     const late = filteredRecords.filter((r) => r.status === 'late').length;
-    const remote = 2; // mock remote workers
+    const remote = 2;
     const ratio = total > 0 ? Math.round(((present + checkedOut) / total) * 100) : 0;
     return { total, present, checkedOut, onLeave, absent, late, remote, ratio };
   }, [filteredEmployees, filteredRecords]);
@@ -47,22 +48,21 @@ export default function AdminDashboard() {
     { label: 'Late', value: stats.late, icon: AlertTriangle, color: 'text-warning', bg: 'bg-warning/10' },
     { label: 'On Leave', value: stats.onLeave, icon: CalendarOff, color: 'text-info', bg: 'bg-info/10' },
     { label: 'Remote', value: stats.remote, icon: Home, color: 'text-primary', bg: 'bg-accent' },
-    { label: 'Checked Out', value: stats.checkedOut, icon: Clock, color: 'text-muted-foreground', bg: 'bg-muted/40' },
+    { label: 'Out', value: stats.checkedOut, icon: Clock, color: 'text-muted-foreground', bg: 'bg-muted/40' },
     { label: 'Ratio', value: `${stats.ratio}%`, icon: TrendingUp, color: 'text-foreground', bg: 'bg-muted/40' },
   ];
 
   return (
     <div className="flex-1 overflow-auto">
-      <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+      <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-5">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold">Dashboard</h1>
-            <p className="text-muted-foreground text-sm mt-1">
+            <h1 className="text-xl sm:text-2xl font-bold">Dashboard</h1>
+            <p className="text-muted-foreground text-xs sm:text-sm mt-0.5">
               Attendance overview · February 7, 2026
             </p>
           </div>
-          {/* Department filter */}
           <div className="flex items-center gap-2">
             <Building2 className="w-4 h-4 text-muted-foreground" />
             <select
@@ -77,30 +77,61 @@ export default function AdminDashboard() {
           </div>
         </div>
 
-        {/* Summary Stats */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+        {/* Summary Stats - scrollable on small mobile */}
+        <div className="grid grid-cols-4 sm:grid-cols-4 lg:grid-cols-8 gap-2 sm:gap-3">
           {summaryCards.map((card) => (
-            <div key={card.label} className={`rounded-xl p-4 text-center ${card.bg} transition-all`}>
-              <card.icon className={`w-5 h-5 mx-auto mb-1.5 ${card.color}`} />
-              <p className={`text-2xl font-bold ${card.color}`}>{card.value}</p>
-              <p className="text-xs text-muted-foreground mt-0.5">{card.label}</p>
+            <div key={card.label} className={`rounded-xl p-3 sm:p-4 text-center ${card.bg} transition-all`}>
+              <card.icon className={`w-4 h-4 sm:w-5 sm:h-5 mx-auto mb-1 ${card.color}`} />
+              <p className={`text-lg sm:text-2xl font-bold ${card.color}`}>{card.value}</p>
+              <p className="text-[10px] sm:text-xs text-muted-foreground mt-0.5">{card.label}</p>
             </div>
           ))}
+        </div>
+
+        {/* Charts Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <WeeklyAttendanceChart />
+          <MonthlyTrendChart />
+          <StatusPieChart />
+          <CheckInDistributionChart />
         </div>
 
         {/* Real-Time Dashboard */}
         <RealTimeDashboard />
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {/* Attendance Table */}
           <div className="lg:col-span-2 teams-card">
             <div className="p-4 border-b flex items-center justify-between">
-              <h2 className="font-semibold">Today's Attendance</h2>
-              <span className="text-xs text-muted-foreground">
-                {filteredRecords.length} records
-              </span>
+              <h2 className="font-semibold text-sm sm:text-base">Today's Attendance</h2>
+              <span className="text-xs text-muted-foreground">{filteredRecords.length} records</span>
             </div>
-            <div className="overflow-x-auto">
+
+            {/* Mobile attendance cards */}
+            <div className="md:hidden divide-y">
+              {filteredRecords.map((record) => {
+                const emp = employees.find((e) => e.id === record.employeeId);
+                return (
+                  <div key={record.id} className="p-3 flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full teams-gradient flex items-center justify-center text-[10px] font-semibold text-primary-foreground shrink-0">
+                      {emp?.avatar}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium truncate">{record.employeeName}</p>
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <span>{record.checkIn !== '-' ? record.checkIn : '—'}</span>
+                        <span>→</span>
+                        <span>{record.checkOut !== '-' ? record.checkOut : '—'}</span>
+                      </div>
+                    </div>
+                    <StatusBadge status={record.status} />
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop table */}
+            <div className="overflow-x-auto hidden md:block">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b bg-muted/30">
@@ -132,12 +163,8 @@ export default function AdminDashboard() {
                             <span className="text-success font-medium">{record.checkIn}</span>
                           ) : <span className="text-muted-foreground">—</span>}
                         </td>
-                        <td className="p-3 text-muted-foreground">
-                          {record.checkOut !== '-' ? record.checkOut : '—'}
-                        </td>
-                        <td className="p-3 text-muted-foreground">
-                          {record.duration !== '-' ? record.duration : '—'}
-                        </td>
+                        <td className="p-3 text-muted-foreground">{record.checkOut !== '-' ? record.checkOut : '—'}</td>
+                        <td className="p-3 text-muted-foreground">{record.duration !== '-' ? record.duration : '—'}</td>
                         <td className="p-3"><StatusBadge status={record.status} /></td>
                       </tr>
                     );
@@ -150,10 +177,10 @@ export default function AdminDashboard() {
           {/* Employee Status List */}
           <div className="teams-card">
             <div className="p-4 border-b flex items-center justify-between">
-              <h2 className="font-semibold">Employee Status</h2>
-              <span className="text-xs text-muted-foreground">{filteredEmployees.length} employees</span>
+              <h2 className="font-semibold text-sm sm:text-base">Employee Status</h2>
+              <span className="text-xs text-muted-foreground">{filteredEmployees.length}</span>
             </div>
-            <div className="p-2 space-y-0.5 max-h-[480px] overflow-y-auto">
+            <div className="p-2 space-y-0.5 max-h-[400px] overflow-y-auto">
               {filteredEmployees.map((emp) => (
                 <div key={emp.id} className="flex items-center gap-3 p-2 rounded-md hover:bg-muted/30 transition-colors">
                   <div className="w-8 h-8 rounded-full teams-gradient flex items-center justify-center text-xs font-semibold text-primary-foreground shrink-0">
@@ -173,7 +200,7 @@ export default function AdminDashboard() {
         {/* Department breakdown */}
         <div className="teams-card">
           <div className="p-4 border-b">
-            <h2 className="font-semibold">Department Breakdown</h2>
+            <h2 className="font-semibold text-sm sm:text-base">Department Breakdown</h2>
           </div>
           <div className="p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {departments.filter((d) => d !== 'All').map((dept) => {
