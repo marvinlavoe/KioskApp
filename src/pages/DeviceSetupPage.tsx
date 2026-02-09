@@ -14,6 +14,9 @@ import {
   AlertCircle,
   ChevronRight,
   RotateCcw,
+  Globe,
+  Network,
+  Lock,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -46,7 +49,7 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
   const handleTestConnection = async () => {
     setTesting(true);
     setTestResult(null);
-    const result = await testServerConnection(config.serverUrl, config.apiKey);
+    const result = await testServerConnection(config);
     setTestResult(result);
     setTesting(false);
   };
@@ -64,6 +67,10 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
     setStep('server');
     setTestResult(null);
   };
+
+  const hasServerConfig = config.connectionType === 'ip'
+    ? !!config.serverIp && !!config.apiKey
+    : !!config.serverUrl && !!config.apiKey;
 
   if (step === 'done') {
     return (
@@ -84,30 +91,30 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
   return (
     <div className="min-h-screen bg-background flex flex-col safe-area-top safe-area-bottom">
       {/* Header */}
-      <header className="flex items-center justify-between p-4 border-b bg-card">
+      <header className="flex items-center justify-between p-4 sm:p-5 border-b bg-card/80 backdrop-blur-sm">
         <AppLogo size="sm" showText className="" />
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-muted/50">
           <Settings className="w-4 h-4 text-muted-foreground" />
           <span className="text-sm font-medium text-muted-foreground">Device Setup</span>
         </div>
       </header>
 
       {/* Progress */}
-      <div className="flex items-center justify-center gap-2 py-4 px-6">
+      <div className="flex items-center justify-center gap-3 py-5 px-6">
         {(['server', 'device', 'features'] as SetupStep[]).map((s, i) => (
-          <div key={s} className="flex items-center gap-2">
+          <div key={s} className="flex items-center gap-3">
             <div
-              className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold transition-all ${
+              className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold transition-all shadow-sm ${
                 step === s
-                  ? 'teams-gradient text-primary-foreground'
+                  ? 'teams-gradient text-primary-foreground shadow-md'
                   : (['server', 'device', 'features'].indexOf(step) > i)
-                    ? 'bg-success/10 text-success'
-                    : 'bg-muted text-muted-foreground'
+                    ? 'bg-success/15 text-success border border-success/30'
+                    : 'bg-muted text-muted-foreground border border-border'
               }`}
             >
               {(['server', 'device', 'features'].indexOf(step) > i) ? '✓' : i + 1}
             </div>
-            {i < 2 && <ChevronRight className="w-4 h-4 text-muted-foreground" />}
+            {i < 2 && <ChevronRight className="w-4 h-4 text-muted-foreground/50" />}
           </div>
         ))}
       </div>
@@ -118,47 +125,108 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
           {step === 'server' && (
             <div className="space-y-6 animate-slide-up">
               <div className="text-center">
-                <div className="w-16 h-16 rounded-2xl teams-gradient flex items-center justify-center mx-auto mb-4">
-                  <Server className="w-8 h-8 text-primary-foreground" />
+                <div className="w-18 h-18 rounded-2xl teams-gradient flex items-center justify-center mx-auto mb-4 w-[72px] h-[72px] shadow-lg">
+                  <Server className="w-9 h-9 text-primary-foreground" />
                 </div>
                 <h2 className="text-2xl font-bold">Connect to Server</h2>
                 <p className="text-muted-foreground mt-1">
-                  Enter your admin dashboard server details
+                  Connect to your admin dashboard
                 </p>
               </div>
 
+              {/* Connection type toggle */}
+              <div className="flex rounded-xl border bg-muted/30 p-1 gap-1">
+                <button
+                  onClick={() => update({ connectionType: 'url' })}
+                  className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-lg text-sm font-semibold transition-all touch-manipulation ${
+                    config.connectionType === 'url'
+                      ? 'bg-card shadow-sm text-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <Globe className="w-4 h-4" />
+                  Public URL
+                </button>
+                <button
+                  onClick={() => update({ connectionType: 'ip' })}
+                  className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-lg text-sm font-semibold transition-all touch-manipulation ${
+                    config.connectionType === 'ip'
+                      ? 'bg-card shadow-sm text-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <Network className="w-4 h-4" />
+                  Intranet / IP
+                </button>
+              </div>
+
               <div className="space-y-4">
-                <div>
-                  <label className="text-sm font-medium mb-1.5 block">Server URL *</label>
-                  <Input
-                    placeholder="https://admin.mydeghana.com"
-                    value={config.serverUrl}
-                    onChange={(e) => update({ serverUrl: e.target.value })}
-                    className="text-base py-3"
-                  />
-                  <p className="text-xs text-muted-foreground mt-1">The URL of your MYDE admin dashboard</p>
-                </div>
+                {config.connectionType === 'url' ? (
+                  <div>
+                    <label className="text-sm font-semibold mb-1.5 block">Server URL *</label>
+                    <Input
+                      placeholder="https://admin.mydeghana.com"
+                      value={config.serverUrl}
+                      onChange={(e) => update({ serverUrl: e.target.value })}
+                      className="text-base h-12 rounded-xl"
+                    />
+                    <p className="text-xs text-muted-foreground mt-1.5">The URL of your MYDE admin dashboard</p>
+                  </div>
+                ) : (
+                  <>
+                    <div>
+                      <label className="text-sm font-semibold mb-1.5 block">Server IP Address *</label>
+                      <Input
+                        placeholder="192.168.1.100"
+                        value={config.serverIp}
+                        onChange={(e) => update({ serverIp: e.target.value })}
+                        inputMode="decimal"
+                        className="text-base h-12 rounded-xl font-mono"
+                      />
+                      <p className="text-xs text-muted-foreground mt-1.5">IP of the admin server on your local network</p>
+                    </div>
+                    <div className="flex gap-3">
+                      <div className="flex-1">
+                        <label className="text-sm font-semibold mb-1.5 block">Port</label>
+                        <Input
+                          placeholder="8080"
+                          value={config.serverPort}
+                          onChange={(e) => update({ serverPort: e.target.value })}
+                          inputMode="numeric"
+                          className="text-base h-12 rounded-xl font-mono"
+                        />
+                      </div>
+                      <div className="flex flex-col justify-end pb-0.5">
+                        <div className="flex items-center gap-2 p-3 rounded-xl border bg-card h-12">
+                          <Lock className="w-4 h-4 text-muted-foreground" />
+                          <span className="text-sm font-medium">HTTPS</span>
+                          <Switch checked={config.useHttps} onCheckedChange={(v) => update({ useHttps: v })} />
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
 
                 <div>
-                  <label className="text-sm font-medium mb-1.5 block">API Key *</label>
+                  <label className="text-sm font-semibold mb-1.5 block">API Key *</label>
                   <div className="relative">
-                    <Shield className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                    <Shield className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                     <Input
                       type="password"
                       placeholder="Enter device API key"
                       value={config.apiKey}
                       onChange={(e) => update({ apiKey: e.target.value })}
-                      className="text-base py-3 pl-10"
+                      className="text-base h-12 pl-10 rounded-xl"
                     />
                   </div>
-                  <p className="text-xs text-muted-foreground mt-1">Found in Admin Dashboard → Devices → Add Device</p>
+                  <p className="text-xs text-muted-foreground mt-1.5">Found in Admin Dashboard → Devices → Add Device</p>
                 </div>
 
                 <Button
                   onClick={handleTestConnection}
-                  disabled={testing || !config.serverUrl || !config.apiKey}
+                  disabled={testing || !hasServerConfig}
                   variant="outline"
-                  className="w-full py-3 touch-manipulation"
+                  className="w-full h-12 rounded-xl text-base font-semibold touch-manipulation"
                 >
                   {testing ? (
                     <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Testing Connection...</>
@@ -168,8 +236,8 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
                 </Button>
 
                 {testResult && (
-                  <div className={`flex items-center gap-3 p-3 rounded-xl ${
-                    testResult.success ? 'bg-success/10 text-success' : 'bg-destructive/10 text-destructive'
+                  <div className={`flex items-center gap-3 p-4 rounded-xl border ${
+                    testResult.success ? 'bg-success/10 text-success border-success/30' : 'bg-destructive/10 text-destructive border-destructive/30'
                   }`}>
                     {testResult.success ? (
                       <CheckCircle2 className="w-5 h-5 shrink-0" />
@@ -183,20 +251,19 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
 
               <Button
                 onClick={() => setStep('device')}
-                disabled={!config.serverUrl || !config.apiKey}
+                disabled={!hasServerConfig}
                 size="lg"
-                className="w-full teams-gradient text-primary-foreground border-0 text-lg py-6 rounded-xl touch-manipulation"
+                className="w-full teams-gradient text-primary-foreground border-0 text-lg h-14 rounded-xl touch-manipulation shadow-lg font-bold"
               >
                 Continue
               </Button>
 
-              {/* Skip option for demo */}
               <button
                 onClick={() => {
-                  update({ serverUrl: 'https://demo.mydeghana.com', apiKey: 'demo-key-12345' });
+                  update({ serverUrl: 'https://demo.mydeghana.com', apiKey: 'demo-key-12345', connectionType: 'url' });
                   setStep('device');
                 }}
-                className="w-full text-sm text-muted-foreground hover:text-foreground transition-colors text-center"
+                className="w-full text-sm text-muted-foreground hover:text-foreground transition-colors text-center py-2"
               >
                 Skip for demo →
               </button>
@@ -207,53 +274,51 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
           {step === 'device' && (
             <div className="space-y-6 animate-slide-up">
               <div className="text-center">
-                <div className="w-16 h-16 rounded-2xl teams-gradient flex items-center justify-center mx-auto mb-4">
-                  <Fingerprint className="w-8 h-8 text-primary-foreground" />
+                <div className="w-[72px] h-[72px] rounded-2xl teams-gradient flex items-center justify-center mx-auto mb-4 shadow-lg">
+                  <Fingerprint className="w-9 h-9 text-primary-foreground" />
                 </div>
                 <h2 className="text-2xl font-bold">Device Identity</h2>
-                <p className="text-muted-foreground mt-1">
-                  Name and locate this device
-                </p>
+                <p className="text-muted-foreground mt-1">Name and locate this device</p>
               </div>
 
               <div className="space-y-4">
                 <div>
-                  <label className="text-sm font-medium mb-1.5 block">Device Name *</label>
+                  <label className="text-sm font-semibold mb-1.5 block">Device Name *</label>
                   <Input
                     placeholder="e.g. Main Lobby Kiosk"
                     value={config.deviceName}
                     onChange={(e) => update({ deviceName: e.target.value })}
-                    className="text-base py-3"
+                    className="text-base h-12 rounded-xl"
                   />
                 </div>
                 <div>
-                  <label className="text-sm font-medium mb-1.5 block">Location</label>
+                  <label className="text-sm font-semibold mb-1.5 block">Location</label>
                   <Input
                     placeholder="e.g. Ground Floor, Main Entrance"
                     value={config.deviceLocation}
                     onChange={(e) => update({ deviceLocation: e.target.value })}
-                    className="text-base py-3"
+                    className="text-base h-12 rounded-xl"
                   />
                 </div>
                 <div>
-                  <label className="text-sm font-medium mb-1.5 block">Welcome Message</label>
+                  <label className="text-sm font-semibold mb-1.5 block">Welcome Message</label>
                   <Input
                     placeholder="Welcome to MYDE Ghana"
                     value={config.welcomeMessage}
                     onChange={(e) => update({ welcomeMessage: e.target.value })}
-                    className="text-base py-3"
+                    className="text-base h-12 rounded-xl"
                   />
                 </div>
               </div>
 
               <div className="flex gap-3">
-                <Button variant="outline" onClick={() => setStep('server')} className="flex-1 py-3 touch-manipulation">
+                <Button variant="outline" onClick={() => setStep('server')} className="flex-1 h-12 rounded-xl text-base font-semibold touch-manipulation">
                   Back
                 </Button>
                 <Button
                   onClick={() => setStep('features')}
                   disabled={!config.deviceName}
-                  className="flex-1 teams-gradient text-primary-foreground border-0 py-3 touch-manipulation"
+                  className="flex-1 teams-gradient text-primary-foreground border-0 h-12 rounded-xl text-base font-semibold touch-manipulation shadow-lg"
                 >
                   Continue
                 </Button>
@@ -265,57 +330,31 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
           {step === 'features' && (
             <div className="space-y-6 animate-slide-up">
               <div className="text-center">
-                <div className="w-16 h-16 rounded-2xl teams-gradient flex items-center justify-center mx-auto mb-4">
-                  <Settings className="w-8 h-8 text-primary-foreground" />
+                <div className="w-[72px] h-[72px] rounded-2xl teams-gradient flex items-center justify-center mx-auto mb-4 shadow-lg">
+                  <Settings className="w-9 h-9 text-primary-foreground" />
                 </div>
                 <h2 className="text-2xl font-bold">Check-In Methods</h2>
-                <p className="text-muted-foreground mt-1">
-                  Choose what this device supports
-                </p>
+                <p className="text-muted-foreground mt-1">Choose what this device supports</p>
               </div>
 
               <div className="space-y-3">
-                <FeatureToggle
-                  icon={Keyboard}
-                  title="PIN Entry"
-                  description="Employees enter numeric PIN"
-                  checked={config.enablePin}
-                  onChange={(v) => update({ enablePin: v })}
-                />
-                <FeatureToggle
-                  icon={QrCode}
-                  title="QR Code Scan"
-                  description="Scan personal or guest QR codes"
-                  checked={config.enableQr}
-                  onChange={(v) => update({ enableQr: v })}
-                />
-                <FeatureToggle
-                  icon={ScanFace}
-                  title="Face Recognition"
-                  description="Use device camera for face ID"
-                  checked={config.enableFace}
-                  onChange={(v) => update({ enableFace: v })}
-                />
-                <FeatureToggle
-                  icon={Fingerprint}
-                  title="Guest Flow"
-                  description="Allow guest sign-in at this device"
-                  checked={config.enableGuestFlow}
-                  onChange={(v) => update({ enableGuestFlow: v })}
-                />
+                <FeatureToggle icon={Keyboard} title="PIN Entry" description="Employees enter numeric PIN" checked={config.enablePin} onChange={(v) => update({ enablePin: v })} />
+                <FeatureToggle icon={QrCode} title="QR Code Scan" description="Scan personal or guest QR codes" checked={config.enableQr} onChange={(v) => update({ enableQr: v })} />
+                <FeatureToggle icon={ScanFace} title="Face Recognition" description="Use device camera for face ID" checked={config.enableFace} onChange={(v) => update({ enableFace: v })} />
+                <FeatureToggle icon={Fingerprint} title="Guest Flow" description="Allow guest sign-in at this device" checked={config.enableGuestFlow} onChange={(v) => update({ enableGuestFlow: v })} />
               </div>
 
               {config.enablePin && (
                 <div>
-                  <label className="text-sm font-medium mb-1.5 block">PIN Length</label>
+                  <label className="text-sm font-semibold mb-2 block">PIN Length</label>
                   <div className="flex gap-2">
                     {[4, 5, 6].map(len => (
                       <button
                         key={len}
                         onClick={() => update({ pinLength: len })}
-                        className={`flex-1 py-3 rounded-xl border text-center font-semibold transition-all touch-manipulation ${
+                        className={`flex-1 h-12 rounded-xl border text-center font-bold text-base transition-all touch-manipulation ${
                           config.pinLength === len
-                            ? 'border-primary bg-accent text-accent-foreground'
+                            ? 'border-primary bg-accent text-accent-foreground shadow-sm'
                             : 'border-border hover:bg-muted/30'
                         }`}
                       >
@@ -327,15 +366,15 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
               )}
 
               <div>
-                <label className="text-sm font-medium mb-1.5 block">Auto-reset timer (seconds)</label>
+                <label className="text-sm font-semibold mb-2 block">Auto-reset timer</label>
                 <div className="flex gap-2">
                   {[3, 5, 10].map(sec => (
                     <button
                       key={sec}
                       onClick={() => update({ autoResetSeconds: sec })}
-                      className={`flex-1 py-3 rounded-xl border text-center font-semibold transition-all touch-manipulation ${
+                      className={`flex-1 h-12 rounded-xl border text-center font-bold text-base transition-all touch-manipulation ${
                         config.autoResetSeconds === sec
-                          ? 'border-primary bg-accent text-accent-foreground'
+                          ? 'border-primary bg-accent text-accent-foreground shadow-sm'
                           : 'border-border hover:bg-muted/30'
                       }`}
                     >
@@ -346,13 +385,13 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
               </div>
 
               <div className="flex gap-3">
-                <Button variant="outline" onClick={() => setStep('device')} className="flex-1 py-3 touch-manipulation">
+                <Button variant="outline" onClick={() => setStep('device')} className="flex-1 h-12 rounded-xl text-base font-semibold touch-manipulation">
                   Back
                 </Button>
                 <Button
                   onClick={handleSave}
                   size="lg"
-                  className="flex-1 teams-gradient text-primary-foreground border-0 py-3 touch-manipulation"
+                  className="flex-1 teams-gradient text-primary-foreground border-0 h-12 rounded-xl text-base font-bold touch-manipulation shadow-lg"
                 >
                   Save & Start
                 </Button>
@@ -360,11 +399,10 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
             </div>
           )}
 
-          {/* Reset option */}
           {step !== 'server' && (
             <button
               onClick={handleReset}
-              className="flex items-center gap-2 text-sm text-muted-foreground hover:text-destructive mx-auto transition-colors"
+              className="flex items-center gap-2 text-sm text-muted-foreground hover:text-destructive mx-auto transition-colors py-2"
             >
               <RotateCcw className="w-3.5 h-3.5" /> Reset all settings
             </button>
@@ -389,13 +427,13 @@ function FeatureToggle({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between p-4 rounded-xl border bg-card">
+    <div className="flex items-center justify-between p-4 rounded-xl border bg-card shadow-sm">
       <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center shrink-0">
+        <div className="w-11 h-11 rounded-xl bg-accent flex items-center justify-center shrink-0">
           <Icon className="w-5 h-5 text-accent-foreground" />
         </div>
         <div>
-          <p className="font-medium text-sm">{title}</p>
+          <p className="font-semibold text-sm">{title}</p>
           <p className="text-xs text-muted-foreground">{description}</p>
         </div>
       </div>
