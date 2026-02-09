@@ -12,6 +12,7 @@ interface GuestBadgeData {
   hostName?: string;
   checkInTime: string;
   date: string;
+  badgeCode?: string; // unique code for QR-based check-out
 }
 
 interface GuestBadgeProps {
@@ -19,9 +20,17 @@ interface GuestBadgeProps {
   onClose: () => void;
 }
 
+function generateBadgeCode(): string {
+  return `MYDE-B${Date.now().toString(36).toUpperCase()}`;
+}
+
 export default function GuestBadge({ data, onClose }: GuestBadgeProps) {
   const badgeRef = useRef<HTMLDivElement>(null);
   const config = getDeviceConfig();
+  const badgeCode = data.badgeCode || generateBadgeCode();
+
+  // QR code image URL (using free QR API for print)
+  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(badgeCode)}&margin=4`;
 
   const handlePrint = () => {
     const printWindow = window.open('', '_blank', 'width=400,height=600');
@@ -52,40 +61,49 @@ export default function GuestBadge({ data, onClose }: GuestBadgeProps) {
           .header {
             background: linear-gradient(135deg, #4a50a5, #7b8cde);
             color: white;
-            padding: 16px;
+            padding: 14px;
             text-align: center;
           }
-          .header img { width: 48px; height: 48px; margin-bottom: 8px; }
-          .header h1 { font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
-          .header h2 { font-size: 18px; font-weight: 300; margin-top: 2px; }
+          .header img.logo { width: 40px; height: 40px; margin-bottom: 6px; }
+          .header h1 { font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
+          .header h2 { font-size: 16px; font-weight: 300; margin-top: 2px; }
           .badge-type {
             background: #f0f0ff;
             color: #4a50a5;
             text-align: center;
-            padding: 8px;
-            font-size: 14px;
+            padding: 6px;
+            font-size: 12px;
             font-weight: 700;
             letter-spacing: 2px;
             text-transform: uppercase;
             border-bottom: 1px solid #e0e0e0;
           }
-          .content { padding: 16px; flex: 1; }
+          .content { padding: 12px 16px; flex: 1; }
           .guest-name {
-            font-size: 22px;
+            font-size: 20px;
             font-weight: 800;
             text-align: center;
-            margin-bottom: 16px;
+            margin-bottom: 10px;
             color: #1a1a2e;
           }
-          .field { margin-bottom: 10px; }
-          .field-label { font-size: 9px; text-transform: uppercase; letter-spacing: 1px; color: #888; font-weight: 600; }
-          .field-value { font-size: 13px; font-weight: 500; color: #333; margin-top: 2px; }
+          .field { margin-bottom: 8px; }
+          .field-label { font-size: 8px; text-transform: uppercase; letter-spacing: 1px; color: #888; font-weight: 600; }
+          .field-value { font-size: 12px; font-weight: 500; color: #333; margin-top: 1px; }
+          .qr-section {
+            text-align: center;
+            padding: 8px 0;
+            border-top: 1px dashed #ddd;
+            margin-top: 6px;
+          }
+          .qr-section img { width: 100px; height: 100px; }
+          .qr-section .qr-label { font-size: 8px; color: #888; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
+          .qr-section .qr-code-text { font-size: 10px; font-family: monospace; font-weight: 700; letter-spacing: 1px; margin-top: 2px; }
           .footer {
             border-top: 1px solid #e0e0e0;
-            padding: 10px 16px;
+            padding: 8px 16px;
             display: flex;
             justify-content: space-between;
-            font-size: 10px;
+            font-size: 9px;
             color: #888;
           }
           .footer strong { color: #333; }
@@ -93,7 +111,7 @@ export default function GuestBadge({ data, onClose }: GuestBadgeProps) {
       </head>
       <body>
         <div class="header">
-          <img src="${logo}" alt="Logo" />
+          <img class="logo" src="${logo}" alt="Logo" />
           <h1>${config.deviceLocation || 'MYDE Ghana'}</h1>
           <h2>Visitor Badge</h2>
         </div>
@@ -104,11 +122,16 @@ export default function GuestBadge({ data, onClose }: GuestBadgeProps) {
           ${data.hostName ? `<div class="field"><div class="field-label">Visiting</div><div class="field-value">${data.hostName}</div></div>` : ''}
           ${data.phone ? `<div class="field"><div class="field-label">Phone</div><div class="field-value">${data.phone}</div></div>` : ''}
           <div class="field"><div class="field-label">Date</div><div class="field-value">${data.date}</div></div>
-          <div class="field"><div class="field-label">Check-In Time</div><div class="field-value">${data.checkInTime}</div></div>
+          <div class="field"><div class="field-label">Check-In</div><div class="field-value">${data.checkInTime}</div></div>
+          <div class="qr-section">
+            <img src="${qrImageUrl}" alt="QR Code" />
+            <div class="qr-label">Scan to check out</div>
+            <div class="qr-code-text">${badgeCode}</div>
+          </div>
         </div>
         <div class="footer">
-          <span>Badge# ${Date.now().toString(36).toUpperCase()}</span>
-          <span><strong>Please return badge on departure</strong></span>
+          <span>Badge# ${badgeCode}</span>
+          <span><strong>Return badge on departure</strong></span>
         </div>
       </body>
       </html>
@@ -117,7 +140,7 @@ export default function GuestBadge({ data, onClose }: GuestBadgeProps) {
     setTimeout(() => {
       printWindow.print();
       printWindow.close();
-    }, 300);
+    }, 500);
   };
 
   const purposeLabel = data.purpose
@@ -127,45 +150,50 @@ export default function GuestBadge({ data, onClose }: GuestBadgeProps) {
   return (
     <>
       <div className="fixed inset-0 bg-black/30 backdrop-blur-[2px] z-50" onClick={onClose} />
-      <div className="fixed inset-x-4 top-[8%] bottom-[8%] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[22rem] z-50 flex flex-col animate-slide-up">
+      <div className="fixed inset-x-4 top-[6%] bottom-[6%] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[22rem] z-50 flex flex-col animate-slide-up">
         {/* Badge preview */}
         <div ref={badgeRef} className="flex-1 bg-card rounded-2xl border-2 border-primary/30 shadow-2xl overflow-hidden flex flex-col">
           {/* Badge header */}
-          <div className="teams-gradient text-primary-foreground p-5 text-center">
-            <img src={logo} alt="Logo" className="w-12 h-12 mx-auto mb-2 object-contain" />
-            <p className="text-xs font-bold tracking-wider uppercase opacity-90">
+          <div className="teams-gradient text-primary-foreground p-4 text-center">
+            <img src={logo} alt="Logo" className="w-10 h-10 mx-auto mb-1.5 object-contain" />
+            <p className="text-[10px] font-bold tracking-wider uppercase opacity-90">
               {config.deviceLocation || 'MYDE Ghana'}
             </p>
-            <h2 className="text-lg font-light mt-0.5">Visitor Badge</h2>
+            <h2 className="text-base font-light mt-0.5">Visitor Badge</h2>
           </div>
 
           {/* Badge type */}
-          <div className="bg-accent text-accent-foreground text-center py-2 text-sm font-bold tracking-widest uppercase border-b">
+          <div className="bg-accent text-accent-foreground text-center py-1.5 text-xs font-bold tracking-widest uppercase border-b">
             {purposeLabel}
           </div>
 
           {/* Badge content */}
-          <div className="flex-1 p-5 space-y-4">
-            <h3 className="text-2xl font-extrabold text-center">{data.guestName}</h3>
+          <div className="flex-1 p-4 space-y-3">
+            <h3 className="text-xl font-extrabold text-center">{data.guestName}</h3>
 
-            <div className="space-y-3">
-              {data.company && (
-                <BadgeField label="Company" value={data.company} />
-              )}
-              {data.hostName && (
-                <BadgeField label="Visiting" value={data.hostName} />
-              )}
-              {data.phone && (
-                <BadgeField label="Phone" value={data.phone} />
-              )}
+            <div className="space-y-2">
+              {data.company && <BadgeField label="Company" value={data.company} />}
+              {data.hostName && <BadgeField label="Visiting" value={data.hostName} />}
+              {data.phone && <BadgeField label="Phone" value={data.phone} />}
               <BadgeField label="Date" value={data.date} />
               <BadgeField label="Check-In" value={data.checkInTime} />
+            </div>
+
+            {/* QR code for check-out */}
+            <div className="border-t border-dashed pt-3 text-center">
+              <img
+                src={qrImageUrl}
+                alt="Check-out QR Code"
+                className="w-20 h-20 mx-auto rounded-lg"
+              />
+              <p className="text-[9px] text-muted-foreground mt-1.5 uppercase tracking-wide">Scan to check out</p>
+              <p className="text-xs font-mono font-bold tracking-wider mt-0.5">{badgeCode}</p>
             </div>
           </div>
 
           {/* Badge footer */}
-          <div className="border-t px-4 py-3 flex items-center justify-between text-xs text-muted-foreground">
-            <span>Badge# {Date.now().toString(36).toUpperCase()}</span>
+          <div className="border-t px-4 py-2.5 flex items-center justify-between text-[10px] text-muted-foreground">
+            <span>Badge# {badgeCode}</span>
             <span className="font-semibold text-foreground">Return on departure</span>
           </div>
         </div>
@@ -194,7 +222,7 @@ export default function GuestBadge({ data, onClose }: GuestBadgeProps) {
 function BadgeField({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">{label}</p>
+      <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold">{label}</p>
       <p className="text-sm font-medium">{value}</p>
     </div>
   );

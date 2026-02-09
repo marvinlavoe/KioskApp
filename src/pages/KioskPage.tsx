@@ -33,6 +33,7 @@ import { guestRegistrations } from '@/lib/guest-registration';
 import { addCheckIn } from '@/lib/offline-store';
 import { getDeviceConfig, getEffectiveServerUrl } from '@/lib/device-config';
 import { soundButtonPress, soundCheckIn, soundCheckOut, soundError, hapticLight } from '@/lib/haptics';
+import { notifyHostOfGuestArrival } from '@/lib/host-notification';
 import {
   validatePin,
   validateQrCode,
@@ -126,6 +127,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   const [badgeData, setBadgeData] = useState<{
     guestName: string; company?: string; phone?: string;
     purpose?: string; hostName?: string; checkInTime: string; date: string;
+    badgeCode?: string;
   } | null>(null);
 
   // Guest flow
@@ -143,6 +145,23 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   const [guestNotes, setGuestNotes] = useState('');
 
   const config = getDeviceConfig();
+
+  // Helper: notify host after guest check-in
+  const sendHostNotification = useCallback((params: {
+    guestName: string; company?: string; phone?: string;
+    purpose?: string; hostId?: string; hostName?: string; badgeCode?: string;
+  }) => {
+    notifyHostOfGuestArrival({
+      guestName: params.guestName,
+      guestCompany: params.company,
+      guestPhone: params.phone,
+      purpose: params.purpose,
+      hostEmployeeId: params.hostId,
+      hostEmployeeName: params.hostName,
+      checkInTime: new Date().toISOString(),
+      badgeCode: params.badgeCode,
+    }).catch(() => { /* queued for later */ });
+  }, []);
 
   // Start employee sync on mount
   useEffect(() => {
@@ -230,15 +249,17 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
       setSuccessMode('check-in');
       setSuccess(true);
       soundCheckIn();
-      // Show badge for guest
+      const code = `MYDE-B${Date.now().toString(36).toUpperCase()}`;
       setBadgeData({
         guestName: guestReg.guestName,
         company: guestReg.guestCompany,
         hostName: guestReg.hostEmployeeName,
         checkInTime: now.toLocaleTimeString(),
         date: now.toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }),
+        badgeCode: code,
       });
       setShowBadge(true);
+      sendHostNotification({ guestName: guestReg.guestName, company: guestReg.guestCompany, hostId: guestReg.hostEmployeeId, hostName: guestReg.hostEmployeeName, badgeCode: code });
       return;
     }
 
@@ -285,14 +306,17 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
       setSuccessMode('check-in');
       setSuccess(true);
       soundCheckIn();
+      const code = `MYDE-B${Date.now().toString(36).toUpperCase()}`;
       setBadgeData({
         guestName: found.guestName,
         company: found.guestCompany,
         hostName: found.hostEmployeeName,
         checkInTime: now.toLocaleTimeString(),
         date: now.toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }),
+        badgeCode: code,
       });
       setShowBadge(true);
+      sendHostNotification({ guestName: found.guestName, company: found.guestCompany, hostId: found.hostEmployeeId, hostName: found.hostEmployeeName, badgeCode: code });
     } else {
       setGuestQrError('Invalid or expired QR code. Please try again or sign in manually.');
       soundError();
@@ -319,7 +343,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     setSuccessMode('check-in');
     setSuccess(true);
     soundCheckIn();
-    // Show printable badge
+    const code = `MYDE-B${Date.now().toString(36).toUpperCase()}`;
     setBadgeData({
       guestName,
       company: guestCompany || undefined,
@@ -328,8 +352,10 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
       hostName: guestHostName || undefined,
       checkInTime: now.toLocaleTimeString(),
       date: now.toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }),
+      badgeCode: code,
     });
     setShowBadge(true);
+    sendHostNotification({ guestName, company: guestCompany, phone: guestPhone, purpose: guestPurpose, hostId: guestHost, hostName: guestHostName, badgeCode: code });
   };
 
   const handleGuestCheckOut = (e: React.FormEvent) => {
