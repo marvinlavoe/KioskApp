@@ -14,6 +14,7 @@ import {
   Users,
   Settings,
   Cloud,
+  Printer,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -27,12 +28,18 @@ import QrScanner from '@/components/QrScanner';
 import FaceCamera from '@/components/FaceCamera';
 import SyncDashboard from '@/components/SyncDashboard';
 import SettingsPinGate from '@/components/SettingsPinGate';
-import KioskLockScreen from '@/components/KioskLockScreen';
-import { employees } from '@/lib/mock-data';
+import GuestBadge from '@/components/GuestBadge';
 import { guestRegistrations } from '@/lib/guest-registration';
 import { addCheckIn } from '@/lib/offline-store';
-import { getDeviceConfig } from '@/lib/device-config';
+import { getDeviceConfig, getEffectiveServerUrl } from '@/lib/device-config';
 import { soundButtonPress, soundCheckIn, soundCheckOut, soundError, hapticLight } from '@/lib/haptics';
+import {
+  validatePin,
+  validateQrCode,
+  startEmployeeSync,
+  stopEmployeeSync,
+  getLocalEmployees,
+} from '@/lib/employee-store';
 
 type UserType = null | 'employee' | 'guest';
 type CheckMethod = null | 'qr' | 'face' | 'pin';
@@ -82,14 +89,9 @@ function KioskButton({ icon: Icon, title, subtitle, onClick, variant = 'default'
     accent: 'text-accent-foreground',
   };
 
-  const handleClick = () => {
-    soundButtonPress();
-    onClick();
-  };
-
   return (
     <button
-      onClick={handleClick}
+      onClick={() => { soundButtonPress(); onClick(); }}
       className="w-full flex items-center gap-5 p-5 sm:p-6 rounded-2xl border bg-card hover:shadow-lg hover:border-primary/20 active:scale-[0.97] transition-all touch-manipulation shadow-sm"
     >
       <div className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl ${bgMap[variant]} flex items-center justify-center shrink-0 shadow-sm`}>
@@ -113,10 +115,18 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   const [method, setMethod] = useState<CheckMethod>(null);
   const [success, setSuccess] = useState(false);
   const [successMode, setSuccessMode] = useState<FlowMode>('check-in');
-  const [successName, setSuccessName] = useState('Sarah Johnson');
+  const [successName, setSuccessName] = useState('');
   const [successIsGuest, setSuccessIsGuest] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
   const [settingsGateOpen, setSettingsGateOpen] = useState(false);
+  const [pinError, setPinError] = useState('');
+
+  // Guest badge
+  const [showBadge, setShowBadge] = useState(false);
+  const [badgeData, setBadgeData] = useState<{
+    guestName: string; company?: string; phone?: string;
+    purpose?: string; hostName?: string; checkInTime: string; date: string;
+  } | null>(null);
 
   // Guest flow
   const [guestCheckInMethod, setGuestCheckInMethod] = useState<GuestCheckInMethod>(null);
@@ -134,11 +144,21 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
 
   const config = getDeviceConfig();
 
+  // Start employee sync on mount
+  useEffect(() => {
+    const url = getEffectiveServerUrl(config);
+    if (url && config.apiKey) {
+      startEmployeeSync(url, config.apiKey);
+    }
+    return () => stopEmployeeSync();
+  }, []);
+
   const resetAll = useCallback(() => {
     setUserType(null);
     setMode(null);
     setMethod(null);
     setSuccess(false);
+    setPinError('');
     setGuestCheckInMethod(null);
     setGuestQrInput('');
     setGuestQrError('');
@@ -151,14 +171,14 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     setGuestNotes('');
   }, []);
 
-  // Auto-reset timer
+  // Auto-reset timer (don't reset if badge is showing)
   useEffect(() => {
-    if (!success) return;
+    if (!success || showBadge) return;
     const t = setTimeout(resetAll, (config.autoResetSeconds || 3) * 1000);
     return () => clearTimeout(t);
-  }, [success, config.autoResetSeconds, resetAll]);
+  }, [success, showBadge, config.autoResetSeconds, resetAll]);
 
-  const handleEmployeeSuccess = (employeeName = 'Sarah Johnson', methodUsed: 'qr' | 'face' | 'pin' = 'pin') => {
+  const handleEmployeeSuccess = (employeeName: string, methodUsed: 'qr' | 'face' | 'pin') => {
     addCheckIn({
       type: mode === 'check-in' ? 'employee-check-in' : 'employee-check-out',
       personName: employeeName,
@@ -172,11 +192,31 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     if (mode === 'check-in') soundCheckIn(); else soundCheckOut();
   };
 
+  const handlePinSubmit = (pin: string) => {
+    const employee = validatePin(pin);
+    if (employee) {
+      setPinError('');
+      handleEmployeeSuccess(employee.name, 'pin');
+    } else {
+      // Fallback: check if any employees are synced
+      const localEmps = getLocalEmployees();
+      if (localEmps.length === 0) {
+        // No data synced yet — allow with generic name
+        handleEmployeeSuccess('Employee (PIN)', 'pin');
+      } else {
+        soundError();
+        setPinError('Invalid PIN. Please try again.');
+      }
+    }
+  };
+
   const handleQrScanned = useCallback((code: string) => {
+    // Check guest registrations first
     const guestReg = guestRegistrations.find(
       r => r.qrCode.toUpperCase() === code.trim().toUpperCase() && r.status === 'active'
     );
     if (guestReg) {
+      const now = new Date();
       addCheckIn({
         type: 'guest-check-in',
         personName: guestReg.guestName,
@@ -190,9 +230,25 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
       setSuccessMode('check-in');
       setSuccess(true);
       soundCheckIn();
+      // Show badge for guest
+      setBadgeData({
+        guestName: guestReg.guestName,
+        company: guestReg.guestCompany,
+        hostName: guestReg.hostEmployeeName,
+        checkInTime: now.toLocaleTimeString(),
+        date: now.toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }),
+      });
+      setShowBadge(true);
       return;
     }
-    handleEmployeeSuccess('Employee (QR)', 'qr');
+
+    // Check employee QR codes
+    const employee = validateQrCode(code);
+    if (employee) {
+      handleEmployeeSuccess(employee.name, 'qr');
+    } else {
+      handleEmployeeSuccess('Employee (QR)', 'qr');
+    }
   }, [mode]);
 
   const handleFaceCaptured = useCallback((imageData: string) => {
@@ -215,6 +271,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
       r => r.qrCode.toUpperCase() === guestQrInput.trim().toUpperCase() && r.status === 'active'
     );
     if (found) {
+      const now = new Date();
       addCheckIn({
         type: 'guest-check-in',
         personName: found.guestName,
@@ -228,6 +285,14 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
       setSuccessMode('check-in');
       setSuccess(true);
       soundCheckIn();
+      setBadgeData({
+        guestName: found.guestName,
+        company: found.guestCompany,
+        hostName: found.hostEmployeeName,
+        checkInTime: now.toLocaleTimeString(),
+        date: now.toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }),
+      });
+      setShowBadge(true);
     } else {
       setGuestQrError('Invalid or expired QR code. Please try again or sign in manually.');
       soundError();
@@ -236,6 +301,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
 
   const handleGuestCheckIn = (e: React.FormEvent) => {
     e.preventDefault();
+    const now = new Date();
     addCheckIn({
       type: 'guest-check-in',
       personName: guestName,
@@ -253,6 +319,17 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     setSuccessMode('check-in');
     setSuccess(true);
     soundCheckIn();
+    // Show printable badge
+    setBadgeData({
+      guestName,
+      company: guestCompany || undefined,
+      phone: guestPhone || undefined,
+      purpose: guestPurpose,
+      hostName: guestHostName || undefined,
+      checkInTime: now.toLocaleTimeString(),
+      date: now.toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }),
+    });
+    setShowBadge(true);
   };
 
   const handleGuestCheckOut = (e: React.FormEvent) => {
@@ -278,6 +355,12 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     }
   };
 
+  const handleBadgeClose = () => {
+    setShowBadge(false);
+    setBadgeData(null);
+    // Now allow auto-reset
+  };
+
   // ── Success screen ──
   if (success) {
     const isOut = successMode === 'check-out';
@@ -301,14 +384,28 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
           <p className="text-base text-muted-foreground mt-3">
             {new Date().toLocaleTimeString()}
           </p>
+          {/* Print badge button for guests who checked in */}
+          {successIsGuest && !isOut && badgeData && !showBadge && (
+            <Button
+              onClick={() => setShowBadge(true)}
+              className="mt-6 teams-gradient text-primary-foreground border-0 h-12 rounded-xl font-bold touch-manipulation shadow-lg"
+            >
+              <Printer className="w-4 h-4 mr-2" /> Print Visitor Badge
+            </Button>
+          )}
         </div>
+
+        {/* Guest badge overlay */}
+        {showBadge && badgeData && (
+          <GuestBadge data={badgeData} onClose={handleBadgeClose} />
+        )}
       </div>
     );
   }
 
   return (
     <div className="h-screen flex flex-col bg-background p-6 sm:p-10 md:p-14 lg:p-16 relative safe-area-top safe-area-bottom">
-      {/* Top bar — settings + connection status + sync */}
+      {/* Top bar */}
       {!userType && !mode && !method && (
         <div className="absolute top-4 left-4 right-4 sm:top-6 sm:left-6 sm:right-6 flex items-center justify-between z-10">
           <ConnectionStatus />
@@ -338,6 +435,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
         <button
           onClick={() => {
             hapticLight();
+            setPinError('');
             if (method) setMethod(null);
             else if (guestCheckInMethod) setGuestCheckInMethod(null);
             else if (mode) setMode(null);
@@ -410,13 +508,18 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
                 </div>
               )}
               {method === 'pin' && (
-                <PinPad
-                  onSubmit={() => handleEmployeeSuccess('Sarah Johnson', 'pin')}
-                  onBack={() => setMethod(null)}
-                  submitLabel={mode === 'check-in' ? 'Check In' : 'Check Out'}
-                  maxLength={config.pinLength || 6}
-                  minLength={config.pinLength || 4}
-                />
+                <div className="space-y-2">
+                  <PinPad
+                    onSubmit={handlePinSubmit}
+                    onBack={() => { setMethod(null); setPinError(''); }}
+                    submitLabel={mode === 'check-in' ? 'Check In' : 'Check Out'}
+                    maxLength={config.pinLength || 6}
+                    minLength={config.pinLength || 4}
+                  />
+                  {pinError && (
+                    <p className="text-center text-sm text-destructive font-medium animate-slide-up">{pinError}</p>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -430,7 +533,6 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
             </div>
           )}
 
-          {/* Guest Check-In: choose QR or Manual */}
           {userType === 'guest' && mode === 'check-in' && !guestCheckInMethod && (
             <div className="space-y-4 animate-slide-up">
               <h2 className="text-center text-xl sm:text-2xl font-bold mb-6">How would you like to sign in?</h2>
@@ -450,6 +552,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
                     r => r.qrCode.toUpperCase() === code.trim().toUpperCase() && r.status === 'active'
                   );
                   if (found) {
+                    const now = new Date();
                     addCheckIn({
                       type: 'guest-check-in',
                       personName: found.guestName,
@@ -463,6 +566,14 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
                     setSuccessMode('check-in');
                     setSuccess(true);
                     soundCheckIn();
+                    setBadgeData({
+                      guestName: found.guestName,
+                      company: found.guestCompany,
+                      hostName: found.hostEmployeeName,
+                      checkInTime: now.toLocaleTimeString(),
+                      date: now.toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }),
+                    });
+                    setShowBadge(true);
                   } else {
                     setGuestQrError('QR code not recognized');
                     soundError();
