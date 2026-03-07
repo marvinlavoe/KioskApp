@@ -11,6 +11,16 @@ export default defineConfig(({ mode }) => ({
     hmr: {
       overlay: false,
     },
+    // Proxy configuration for development to avoid CORS issues
+    // Use /api-proxy/prefix in your API calls during development
+    // e.g., fetch('/api-proxy/https://litt-crm-backend.onrender.com/api/...')
+    proxy: {
+      '/api-proxy': {
+        target: 'https://litt-crm-backend.onrender.com',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api-proxy\//, ''),
+      },
+    },
   },
   plugins: [react(), mode === "development" && componentTagger()].filter(Boolean),
   resolve: {

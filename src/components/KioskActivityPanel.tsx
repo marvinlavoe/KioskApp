@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import {
   LogIn,
   LogOut,
@@ -9,7 +9,8 @@ import {
   Building2,
   User,
 } from 'lucide-react';
-import { activityLog, type ActivityType } from '@/lib/activity-data';
+import { getRecentRecords } from '@/lib/offline-store';
+import type { ActivityType } from '@/lib/activity-data';
 
 const iconMap: Record<ActivityType, typeof LogIn> = {
   'employee-check-in': LogIn,
@@ -50,7 +51,36 @@ const labelMap: Record<ActivityType, string> = {
 export default function KioskActivityPanel() {
   const [open, setOpen] = useState(false);
 
-  const todayItems = activityLog.filter((e) => e.date === '2026-02-08');
+  // Get today's date in YYYY-MM-DD format
+  const today = useMemo(() => {
+    return new Date().toISOString().split('T')[0];
+  }, []);
+
+  // Get recent records from offline store
+  const recentRecords = useMemo(() => {
+    return getRecentRecords(50);
+  }, [open]);
+
+  // Filter for today's items and format for display
+  const todayItems = useMemo(() => {
+    return recentRecords
+      .filter((r) => r.timestamp.startsWith(today))
+      .map((r) => ({
+        id: r.id,
+        type: r.type as ActivityType,
+        personName: r.personName,
+        personType: r.personType,
+        timestamp: new Date(r.timestamp).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
+        date: today,
+        employeeId: r.employeeId,
+        department: undefined as string | undefined,
+        position: undefined as string | undefined,
+        guestCompany: r.guestCompany,
+        hostEmployeeName: r.hostEmployeeName,
+        hostDepartment: undefined as string | undefined,
+        guestPurpose: r.guestPurpose,
+      }));
+  }, [recentRecords, today]);
 
   return (
     <>
