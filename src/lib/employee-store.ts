@@ -67,7 +67,16 @@ export async function syncEmployeesFromServer(
   apiKey: string
 ): Promise<{ success: boolean; count: number; error?: string }> {
   try {
-    const response = await fetch(`${serverUrl}/api/devices/employees`, {
+    // Use the correct integrations endpoint
+    const baseUrl = serverUrl.replace(/\/$/, '');
+    let url = `${baseUrl}/api/hr/attendance/integrations/devices/employees`;
+    
+    // Use proxy in development to avoid CORS issues
+    if (import.meta.env.DEV && !url.startsWith('/api-proxy')) {
+      url = `/api-proxy/${url}`;
+    }
+    
+    const response = await fetch(url, {
       method: 'GET',
       headers: {
         'Authorization': `Bearer ${apiKey}`,

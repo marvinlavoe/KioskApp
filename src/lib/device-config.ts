@@ -3,13 +3,19 @@
  * Supports both public URL and intranet IP address connections.
  */
 
-import { requestPairingToken, checkServerHealth, registerDeviceIntegration, type PairingTokenRequest, type RegisterDeviceIntegrationRequest } from './api';
+
+
+import { checkServerHealth, registerDeviceIntegration, type RegisterDeviceIntegrationRequest } from './api';
+
+
 
 export interface DeviceConfig {
+  deviceId: string;
   deviceName: string;
   deviceLocation: string;
   serverUrl: string;
   apiKey: string;
+  pairingToken: string;
   enablePin: boolean;
   enableQr: boolean;
   enableFace: boolean;
@@ -30,11 +36,38 @@ export interface DeviceConfig {
 
 const STORAGE_KEY = 'myde-device-config';
 
+/**
+ * Generate a unique device ID
+ */
+function generateDeviceId(): string {
+  return `kiosk-${Math.random().toString(36).substring(2, 9)}`;
+}
+
+/**
+ * Get or create device ID from storage
+ */
+function getOrCreateDeviceId(): string {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored) {
+      const config = JSON.parse(stored);
+      if (config.deviceId) {
+        return config.deviceId;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return generateDeviceId();
+}
+
 const defaultConfig: DeviceConfig = {
+  deviceId: getOrCreateDeviceId(),
   deviceName: '',
   deviceLocation: '',
   serverUrl: '',
   apiKey: '',
+  pairingToken: '',
   enablePin: true,
   enableQr: true,
   enableFace: true,
@@ -108,20 +141,27 @@ export async function testServerConnection(config: DeviceConfig): Promise<{ succ
     if (response.success && response.data) {
       const status = response.data.status;
       if (status === 'healthy' || status === 'ok') {
+        // Use API key as pairing token for registration
+        const pairingToken = config.apiKey;
+        const updatedConfig = {
+          ...config,
+          pairingToken: pairingToken,
+        };
+        saveDeviceConfig(updatedConfig);
         return { success: true, message: response.data.message || `Connected to ${url}` };
       }
       return { success: false, message: response.data.message || 'Server is not healthy' };
     }
     return { success: false, message: response.error || 'Connection failed' };
   } catch (error) {
-    // Fallback: mock connection test for demo mode
-    await new Promise(r => setTimeout(r, 500));
-    return { success: true, message: `Demo mode: Connected to ${url}` };
+    return { success: false, message: 'Cannot connect to server' };
   }
 }
 
 /**
- * Register device using using integrations endpoint
+ * Register device using integrations endpoint
+ * POST directly to /api/hr/attendance/integrations/devices/register
+ * Uses the pairing token that was fetched during test connection
  */
 export async function registerDeviceWithToken(
   config: DeviceConfig
@@ -132,10 +172,20 @@ export async function registerDeviceWithToken(
     return { success: false, message: 'Server URL is required' };
   }
 
+  // Use the pairing token from config (fetched during test connection)
+  const pairingToken = config.pairingToken;
+  
+  if (!pairingToken) {
+    return { success: false, message: 'Pairing token not found. Please test connection first.' };
+  }
+
+  // Register directly with all required fields
   const registrationData: RegisterDeviceIntegrationRequest = {
-    name: config.deviceName,
-    location: config.deviceLocation,
-    type: 'kiosk',
+    pairingToken: pairingToken,
+    clientDeviceType: 'web-kiosk',
+    deviceId: config.deviceId,
+    deviceName: config.deviceName,
+    deviceLocation: config.deviceLocation,
     capabilities: {
       enablePin: config.enablePin,
       enableQr: config.enableQr,
@@ -144,13 +194,11 @@ export async function registerDeviceWithToken(
     },
   };
 
-  // Use standard /devices/register endpoint with API key authentication
-  // This endpoint accepts API key in Authorization header
   try {
     const response = await registerDeviceIntegration(url, registrationData, config.apiKey);
     
     if (response.success && response.data) {
-     // Save the device ID and API key from the response
+       // Save the device ID and API key from the response
       const updatedConfig = {
         ...config,
         apiKey: response.data.apiKey || config.apiKey,

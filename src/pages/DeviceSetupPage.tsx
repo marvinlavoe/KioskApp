@@ -52,6 +52,13 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
     setTestResult(null);
     const result = await testServerConnection(config);
     setTestResult(result);
+    
+    // Refresh config from localStorage to get the pairingToken
+    if (result.success) {
+      const updatedConfig = getDeviceConfig();
+      setConfig(updatedConfig);
+    }
+    
     setTesting(false);
   };
 
@@ -59,8 +66,15 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
     setTesting(true);
     setTestResult(null);
     
-    // Register device with server to get pairing token
-    const result = await registerDeviceWithToken(config);
+    // Save current config to localStorage before registration to ensure deviceName and deviceLocation are included
+    saveDeviceConfig(config);
+    
+    // Get fresh config from localStorage to ensure pairingToken is included
+    const freshConfig = getDeviceConfig();
+    setConfig(freshConfig);
+    
+    // Register device with server
+    const result = await registerDeviceWithToken(freshConfig);
     
     if (result.success) {
       setTestResult({ success: true, message: result.message });
@@ -428,7 +442,7 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
                   size="lg"
                   className="flex-1 teams-gradient text-primary-foreground border-0 h-12 rounded-xl text-base font-bold touch-manipulation shadow-lg"
                 >
-                  Save & Start
+                REGISTER DEVICE
                 </Button>
               </div>
             </div>

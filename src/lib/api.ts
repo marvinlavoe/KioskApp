@@ -172,7 +172,7 @@ export async function syncEmployees(
   params?: { since?: string; department?: string }
 ): Promise<ApiResponse<EmployeeSyncResponse>> {
   return apiGet<EmployeeSyncResponse>(
-    '/devices/employees',
+    '/api/hr/attendance/integrations/devices/employees',
     params,
     createAuthHeaders(apiKey)
   );
@@ -195,7 +195,7 @@ export async function validateEmployeePin(
   apiKey: string,
   data: ValidatePinRequest
 ): Promise<ApiResponse<ValidatePinResponse>> {
-  return apiPost<ValidatePinResponse>('/devices/validate-pin', data, createAuthHeaders(apiKey));
+  return apiPost<ValidatePinResponse>('/api/hr/attendance/integrations/devices/validate-pin', data, createAuthHeaders(apiKey));
 }
 
 /**
@@ -215,7 +215,7 @@ export async function validateEmployeeQr(
   apiKey: string,
   data: ValidateQrRequest
 ): Promise<ApiResponse<ValidateQrResponse>> {
-  return apiPost<ValidateQrResponse>('/devices/validate-qr', data, createAuthHeaders(apiKey));
+  return apiPost<ValidateQrResponse>('/api/hr/attendance/integrations/devices/validate-qr', data, createAuthHeaders(apiKey));
 }
 
 /**
@@ -226,7 +226,7 @@ export async function getEmployee(
   employeeId: string
 ): Promise<ApiResponse<SyncedEmployee>> {
   return apiGet<SyncedEmployee>(
-    `/employees/${employeeId}`,
+    `/api/hr/attendance/integrations/employees/${employeeId}`,
     undefined,
     createAuthHeaders(apiKey)
   );
@@ -268,7 +268,7 @@ export async function checkInEmployee(
   apiKey: string,
   data: CheckInRequest
 ): Promise<ApiResponse<AttendanceRecord>> {
-  return apiPost<AttendanceRecord>('/attendance/check-in', data, createAuthHeaders(apiKey));
+  return apiPost<AttendanceRecord>('/api/hr/attendance/integrations/attendance/check-in', data, createAuthHeaders(apiKey));
 }
 
 /**
@@ -278,7 +278,7 @@ export async function checkOutEmployee(
   apiKey: string,
   data: CheckOutRequest
 ): Promise<ApiResponse<AttendanceRecord>> {
-  return apiPost<AttendanceRecord>('/attendance/check-out', data, createAuthHeaders(apiKey));
+  return apiPost<AttendanceRecord>('/api/hr/attendance/integrations/attendance/check-out', data, createAuthHeaders(apiKey));
 }
 
 /**
@@ -290,7 +290,7 @@ export async function getAttendanceHistory(
   params?: { startDate?: string; endDate?: string; page?: number; pageSize?: number }
 ): Promise<ApiResponse<PaginatedResponse<AttendanceRecord>>> {
   return apiGet<PaginatedResponse<AttendanceRecord>>(
-    `/attendance/employee/${employeeId}`,
+    `/api/hr/attendance/integrations/attendance/employee/${employeeId}`,
     params as Record<string, string>,
     createAuthHeaders(apiKey)
   );
@@ -303,7 +303,7 @@ export async function getTodayAttendance(
   apiKey: string,
   params?: { department?: string; status?: string }
 ): Promise<ApiResponse<AttendanceRecord[]>> {
-  return apiGet<AttendanceRecord[]>('/attendance/today', params as Record<string, string>, createAuthHeaders(apiKey));
+  return apiGet<AttendanceRecord[]>('/api/hr/attendance/integrations/attendance/today', params as Record<string, string>, createAuthHeaders(apiKey));
 }
 
 // ── Device Endpoints ──
@@ -484,16 +484,18 @@ export async function sendHeartbeat(
   apiKey: string,
   data: DeviceHeartbeat
 ): Promise<ApiResponse<{ acknowledged: boolean }>> {
-  return apiPost<{ acknowledged: boolean }>('/devices/heartbeat', data, createAuthHeaders(apiKey));
+  return apiPost<{ acknowledged: boolean }>('/api/hr/attendance/integrations/devices/heartbeat', data, createAuthHeaders(apiKey));
 }
 
 /**
  * Register a new device using integrations endpoint
  */
 export interface RegisterDeviceIntegrationRequest {
-  name: string;
-  location: string;
-  type: AccessPoint['type'];
+  pairingToken: string;
+  clientDeviceType: string;
+  deviceId: string;
+  deviceName: string;
+  deviceLocation: string;
   capabilities: {
     enablePin: boolean;
     enableQr: boolean;
@@ -505,6 +507,13 @@ export interface RegisterDeviceIntegrationRequest {
 export interface RegisterDeviceIntegrationResponse {
   deviceId: string;
   apiKey: string;
+  deviceKey: string;
+  name: string;
+  location: string;
+  deviceName: string;
+  deviceLocation: string;
+  deviceType: string;
+  provisioningMode: string;
 }
 
 export async function registerDeviceIntegration(
@@ -525,10 +534,10 @@ export async function registerDeviceIntegration(
       'Content-Type': 'application/json',
     };
     
-    // Add API key if provided
-    if (apiKey) {
-      headers['Authorization'] = `Bearer ${apiKey}`;
-    }
+    // For device registration, do NOT send the API key in Authorization header
+    // The pairing token in the request body is used for authentication
+    // Sending the API key as Bearer token causes "token_not_valid" error
+    // because DRF tries to validate it as an access token
     
     const response = await fetch(url, {
       method: 'POST',
@@ -585,7 +594,7 @@ export async function registerDevice(
   apiKey: string,
   data: RegisterDeviceRequest
 ): Promise<ApiResponse<{ deviceId: string }>> {
-  return apiPost<{ deviceId: string }>('/devices/register', data, createAuthHeaders(apiKey));
+  return apiPost<{ deviceId: string }>('/api/hr/attendance/integrations/devices/register', data, createAuthHeaders(apiKey));
 }
 
 /**
@@ -596,7 +605,7 @@ export async function updateDeviceConfig(
   deviceId: string,
   data: Partial<RegisterDeviceRequest>
 ): Promise<ApiResponse<{ success: boolean }>> {
-  return apiPut<{ success: boolean }>(`/devices/${deviceId}`, data, createAuthHeaders(apiKey));
+  return apiPut<{ success: boolean }>(`/api/hr/attendance/integrations/devices/${deviceId}`, data, createAuthHeaders(apiKey));
 }
 
 // ── Guest Endpoints ──
@@ -633,7 +642,7 @@ export async function registerGuest(
   apiKey: string,
   data: RegisterGuestRequest
 ): Promise<ApiResponse<Guest>> {
-  return apiPost<Guest>('/guests', data, createAuthHeaders(apiKey));
+  return apiPost<Guest>('/api/hr/attendance/integrations/guests', data, createAuthHeaders(apiKey));
 }
 
 /**
@@ -644,7 +653,7 @@ export async function checkInGuest(
   guestId: string,
   deviceId: string
 ): Promise<ApiResponse<Guest>> {
-  return apiPost<Guest>(`/guests/${guestId}/check-in`, { deviceId }, createAuthHeaders(apiKey));
+  return apiPost<Guest>(`/api/hr/attendance/integrations/guests/${guestId}/check-in`, { deviceId }, createAuthHeaders(apiKey));
 }
 
 /**
@@ -655,7 +664,7 @@ export async function checkOutGuest(
   guestId: string,
   deviceId: string
 ): Promise<ApiResponse<Guest>> {
-  return apiPost<Guest>(`/guests/${guestId}/check-out`, { deviceId }, createAuthHeaders(apiKey));
+  return apiPost<Guest>(`/api/hr/attendance/integrations/guests/${guestId}/check-out`, { deviceId }, createAuthHeaders(apiKey));
 }
 
 /**
@@ -665,7 +674,7 @@ export async function getGuestByBadge(
   apiKey: string,
   badgeNumber: string
 ): Promise<ApiResponse<Guest>> {
-  return apiGet<Guest>(`/guests/badge/${badgeNumber}`, undefined, createAuthHeaders(apiKey));
+  return apiGet<Guest>(`/api/hr/attendance/integrations/guests/badge/${badgeNumber}`, undefined, createAuthHeaders(apiKey));
 }
 
 /**
@@ -676,7 +685,7 @@ export async function getExpectedGuests(
   hostEmployeeId?: string
 ): Promise<ApiResponse<Guest[]>> {
   const params = hostEmployeeId ? { hostEmployeeId } : undefined;
-  return apiGet<Guest[]>('/guests/expected', params as Record<string, string>, createAuthHeaders(apiKey));
+  return apiGet<Guest[]>('/api/hr/attendance/integrations/guests/expected', params as Record<string, string>, createAuthHeaders(apiKey));
 }
 
 // ── Utility Functions ──
