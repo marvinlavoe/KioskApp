@@ -3,7 +3,7 @@
  * Supports both public URL and intranet IP address connections.
  */
 
-import { requestPairingToken, type PairingTokenRequest } from './api';
+import { requestPairingToken, checkServerHealth, registerDeviceIntegration, type PairingTokenRequest, type RegisterDeviceIntegrationRequest } from './api';
 
 export interface DeviceConfig {
   deviceName: string;
@@ -82,7 +82,7 @@ export function getEffectiveServerUrl(config: DeviceConfig): string {
 }
 
 /**
- * Test server connection using pairing token endpoint
+ * Test server connection using health check endpoint
  */
 export async function testServerConnection(config: DeviceConfig): Promise<{ success: boolean; message: string }> {
   const url = getEffectiveServerUrl(config);
@@ -101,29 +101,18 @@ export async function testServerConnection(config: DeviceConfig): Promise<{ succ
     }
   }
 
-  // Use pairing token endpoint to test connection
+  // Use health check endpoint to test connection
   try {
-    const pairingData = {
-      deviceName: config.deviceName || 'Test Device',
-      deviceLocation: config.deviceLocation || 'Test Location',
-      type: 'kiosk' as const,
-      capabilities: {
-        enablePin: config.enablePin,
-        enableQr: config.enableQr,
-        enableFace: config.enableFace,
-        enableGuestFlow: config.enableGuestFlow,
-      },
-    };
+    const response = await checkServerHealth(url, config.apiKey);
     
-    // Don't include API key for pairing token request - it may not be required
-    const response = await requestPairingToken(url, pairingData);
-    
-    // Even if the server returns an error, if we got a response, the connection works
-    // The server might return 401/403 if no API key is provided, but that's still a connection
-    if (response.data) {
-      return { success: true, message: `Connected to ${url}` };
+    if (response.success && response.data) {
+      const status = response.data.status;
+      if (status === 'healthy' || status === 'ok') {
+        return { success: true, message: response.data.message || `Connected to ${url}` };
+      }
+      return { success: false, message: response.data.message || 'Server is not healthy' };
     }
-    return { success: false, message: response.error || 'Connection failed - server may require authentication' };
+    return { success: false, message: response.error || 'Connection failed' };
   } catch (error) {
     // Fallback: mock connection test for demo mode
     await new Promise(r => setTimeout(r, 500));
@@ -132,7 +121,7 @@ export async function testServerConnection(config: DeviceConfig): Promise<{ succ
 }
 
 /**
- * Register device using pairing token from server
+ * Register device using using integrations endpoint
  */
 export async function registerDeviceWithToken(
   config: DeviceConfig
@@ -143,9 +132,9 @@ export async function registerDeviceWithToken(
     return { success: false, message: 'Server URL is required' };
   }
 
-  const pairingData: PairingTokenRequest = {
-    deviceName: config.deviceName,
-    deviceLocation: config.deviceLocation,
+  const registrationData: RegisterDeviceIntegrationRequest = {
+    name: config.deviceName,
+    location: config.deviceLocation,
     type: 'kiosk',
     capabilities: {
       enablePin: config.enablePin,
@@ -155,21 +144,23 @@ export async function registerDeviceWithToken(
     },
   };
 
+  // Use standard /devices/register endpoint with API key authentication
+  // This endpoint accepts API key in Authorization header
   try {
-    const response = await requestPairingToken(url, pairingData);
+    const response = await registerDeviceIntegration(url, registrationData, config.apiKey);
     
     if (response.success && response.data) {
-      // Save the received token as the API key
+     // Save the device ID and API key from the response
       const updatedConfig = {
         ...config,
-        apiKey: response.data.token,
+        apiKey: response.data.apiKey || config.apiKey,
         isConfigured: true,
       };
       saveDeviceConfig(updatedConfig);
-      return { success: true, message: 'Device registered successfully', apiKey: response.data.token };
+      return { success: true, message: 'Device registered successfully', apiKey: response.data.apiKey };
     }
     
-    return { success: false, message: response.error || 'Failed to get pairing token' };
+    return { success: false, message: response.error || 'Failed to register device' };
   } catch (error) {
     return { 
       success: false, 

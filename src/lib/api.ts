@@ -317,6 +317,73 @@ export interface DeviceHeartbeat {
 }
 
 /**
+ * Check server health status
+ */
+export interface HealthCheckResponse {
+  status: 'healthy' | 'unhealthy' | 'ok';
+  message?: string;
+  timestamp?: string;
+}
+
+export async function checkServerHealth(
+  serverUrl: string,
+  apiKey?: string
+): Promise<ApiResponse<HealthCheckResponse>> {
+  // Ensure no double slashes in the path by removing trailing slash from serverUrl
+  const baseUrl = serverUrl.replace(/\/$/, '');
+  let url = `${baseUrl}/api/hr/attendance/integrations/health`;
+  
+  // Use proxy in development to avoid CORS issues
+  if (import.meta.env.DEV && !url.startsWith('/api-proxy')) {
+    url = `/api-proxy/${url}`;
+  }
+  
+  try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    
+    // Add API key if provided
+    if (apiKey) {
+      headers['Authorization'] = `Bearer ${apiKey}`;
+    }
+    
+    const response = await fetch(url, {
+      method: 'GET',
+      headers,
+    });
+
+    const contentType = response.headers.get('content-type');
+    let responseData: HealthCheckResponse | undefined;
+    if (contentType && contentType.includes('application/json')) {
+      try {
+        responseData = await response.json();
+      } catch {
+        // JSON parse error, continue with undefined
+      }
+    }
+
+    if (!response.ok) {
+      return {
+        success: false,
+        error: `HTTP ${response.status}: ${response.statusText}`,
+        data: responseData,
+      };
+    }
+
+    return {
+      success: true,
+      data: responseData,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error occurred',
+    };
+  }
+}
+
+/**
  * Request pairing token for device registration
  */
 export interface PairingTokenRequest {
@@ -418,6 +485,85 @@ export async function sendHeartbeat(
   data: DeviceHeartbeat
 ): Promise<ApiResponse<{ acknowledged: boolean }>> {
   return apiPost<{ acknowledged: boolean }>('/devices/heartbeat', data, createAuthHeaders(apiKey));
+}
+
+/**
+ * Register a new device using integrations endpoint
+ */
+export interface RegisterDeviceIntegrationRequest {
+  name: string;
+  location: string;
+  type: AccessPoint['type'];
+  capabilities: {
+    enablePin: boolean;
+    enableQr: boolean;
+    enableFace: boolean;
+    enableGuestFlow: boolean;
+  };
+}
+
+export interface RegisterDeviceIntegrationResponse {
+  deviceId: string;
+  apiKey: string;
+}
+
+export async function registerDeviceIntegration(
+  serverUrl: string,
+  data: RegisterDeviceIntegrationRequest,
+  apiKey?: string
+): Promise<ApiResponse<RegisterDeviceIntegrationResponse>> {
+  const baseUrl = serverUrl.replace(/\/$/, '');
+  let url = `${baseUrl}/api/hr/attendance/integrations/devices/register`;
+  
+  // Use proxy in development to avoid CORS issues
+  if (import.meta.env.DEV && !url.startsWith('/api-proxy')) {
+    url = `/api-proxy/${url}`;
+  }
+  
+  try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    
+    // Add API key if provided
+    if (apiKey) {
+      headers['Authorization'] = `Bearer ${apiKey}`;
+    }
+    
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(data),
+    });
+
+    const contentType = response.headers.get('content-type');
+    let responseData: RegisterDeviceIntegrationResponse | undefined;
+    if (contentType && contentType.includes('application/json')) {
+      try {
+        responseData = await response.json();
+      } catch {
+        // JSON parse error, continue with undefined
+      }
+    }
+
+    if (!response.ok) {
+      return {
+        success: false,
+        error: `HTTP ${response.status}: ${response.statusText}`,
+        data: responseData,
+      };
+    }
+
+    return {
+      success: true,
+      data: responseData,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error occurred',
+    };
+  }
 }
 
 /**
