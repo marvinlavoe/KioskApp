@@ -45,9 +45,24 @@ export function getLastSyncTime(): string | null {
 
 // ── Validation ──
 
-export function validatePin(pin: string): SyncedEmployee | null {
+async function sha256Hex(input: string): Promise<string> {
+  if (!globalThis.crypto?.subtle) return '';
+  const data = new TextEncoder().encode(input);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest))
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export async function validatePin(pin: string): Promise<SyncedEmployee | null> {
   const employees = getLocalEmployees();
-  return employees.find(e => e.pin === pin) || null;
+  const normalized = pin.trim();
+  const hashed = await sha256Hex(normalized);
+
+  return employees.find(e => {
+    if (!e.pin) return false;
+    return e.pin === normalized || (hashed ? e.pin === hashed : false);
+  }) || null;
 }
 
 export function validateQrCode(code: string): SyncedEmployee | null {

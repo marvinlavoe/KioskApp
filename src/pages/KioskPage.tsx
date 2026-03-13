@@ -217,8 +217,8 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     if (mode === 'check-in') soundCheckIn(); else soundCheckOut();
   };
 
-  const handlePinSubmit = (pin: string) => {
-    const employee = validatePin(pin);
+  const handlePinSubmit = async (pin: string) => {
+    const employee = await validatePin(pin);
     if (employee) {
       setPinError('');
       handleEmployeeSuccess(employee.name, 'pin', { employeeId: employee.id, pin });
