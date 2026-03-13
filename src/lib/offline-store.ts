@@ -3,6 +3,8 @@
  * Records are saved to localStorage immediately and synced to the server when online.
  */
 
+import { postIntegrationCheckIn, type IntegrationCheckInRequest } from './api';
+
 export interface OfflineCheckIn {
   id: string;
   type: 'employee-check-in' | 'employee-check-out' | 'guest-check-in' | 'guest-check-out';
@@ -13,7 +15,9 @@ export interface OfflineCheckIn {
   synced: boolean;
   // Employee fields
   employeeId?: string;
+  pin?: string;
   // Guest fields
+  guestRegistrationId?: string;
   guestCompany?: string;
   guestPhone?: string;
   guestPurpose?: string;
@@ -65,29 +69,34 @@ export function getRecentRecords(limit = 20): OfflineCheckIn[] {
 
 /**
  * Attempt to sync unsynced records to the server.
- * In production this would POST to the admin server API.
+ * In production this POSTs to the integrations check-ins endpoint.
  */
-export async function syncToServer(serverUrl: string, apiKey: string): Promise<{ synced: number; failed: number }> {
+export async function syncToServer(
+  serverUrl: string,
+  apiKey: string,
+  deviceId?: string
+): Promise<{ synced: number; failed: number }> {
   const queue = getOfflineQueue();
   const pending = queue.filter(r => !r.synced);
 
   if (pending.length === 0) return { synced: 0, failed: 0 };
+
+  if (!serverUrl) return { synced: 0, failed: pending.length };
+  if (!apiKey) return { synced: 0, failed: pending.length };
 
   let synced = 0;
   let failed = 0;
 
   for (const record of pending) {
     try {
-      // In production: POST to server
-      // const res = await fetch(`${serverUrl}/api/checkins`, {
-      //   method: 'POST',
-      //   headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      //   body: JSON.stringify(record),
-      // });
-      // if (!res.ok) throw new Error('Server error');
+      const { synced: _synced, ...rest } = record;
+      const payload: IntegrationCheckInRequest = {
+        ...rest,
+        deviceId,
+      };
 
-      // Mock: mark as synced after brief delay
-      await new Promise(r => setTimeout(r, 100));
+      const res = await postIntegrationCheckIn(serverUrl, apiKey, payload);
+      if (!res.success) throw new Error(res.error || 'Server error');
       record.synced = true;
       synced++;
     } catch {
@@ -99,11 +108,16 @@ export async function syncToServer(serverUrl: string, apiKey: string): Promise<{
   return { synced, failed };
 }
 
-export function startAutoSync(serverUrl: string, apiKey: string, onSync?: (result: { synced: number; failed: number }) => void): void {
+export function startAutoSync(
+  serverUrl: string,
+  apiKey: string,
+  deviceId?: string,
+  onSync?: (result: { synced: number; failed: number }) => void
+): void {
   stopAutoSync();
   syncTimer = setInterval(async () => {
     if (!navigator.onLine) return;
-    const result = await syncToServer(serverUrl, apiKey);
+    const result = await syncToServer(serverUrl, apiKey, deviceId);
     if (result.synced > 0) onSync?.(result);
   }, SYNC_INTERVAL);
 }

@@ -197,16 +197,19 @@ export async function registerDeviceWithToken(
   try {
     const response = await registerDeviceIntegration(url, registrationData, config.apiKey);
     
-    if (response.success && response.data) {
-       // Save the device ID and API key from the response
-      const updatedConfig = {
-        ...config,
-        apiKey: response.data.apiKey || config.apiKey,
-        isConfigured: true,
-      };
-      saveDeviceConfig(updatedConfig);
-      return { success: true, message: 'Device registered successfully', apiKey: response.data.apiKey };
-    }
+	    if (response.success && response.data) {
+	       // Save the device ID and API key from the response
+	      // Backend uses a kiosk token for authenticated integrations calls (sent as Bearer token).
+	      // Prefer `deviceKey` when present; fall back to `apiKey`.
+	      const issuedToken = response.data.deviceKey || response.data.apiKey;
+	      const updatedConfig = {
+	        ...config,
+	        apiKey: issuedToken || config.apiKey,
+	        isConfigured: true,
+	      };
+	      saveDeviceConfig(updatedConfig);
+	      return { success: true, message: 'Device registered successfully', apiKey: issuedToken };
+	    }
     
     return { success: false, message: response.error || 'Failed to register device' };
   } catch (error) {
@@ -216,4 +219,3 @@ export async function registerDeviceWithToken(
     };
   }
 }
-

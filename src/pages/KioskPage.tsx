@@ -197,12 +197,18 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     return () => clearTimeout(t);
   }, [success, showBadge, config.autoResetSeconds, resetAll]);
 
-  const handleEmployeeSuccess = (employeeName: string, methodUsed: 'qr' | 'face' | 'pin') => {
+  const handleEmployeeSuccess = (
+    employeeName: string,
+    methodUsed: 'qr' | 'face' | 'pin',
+    extras?: { employeeId?: string; pin?: string }
+  ) => {
     addCheckIn({
       type: mode === 'check-in' ? 'employee-check-in' : 'employee-check-out',
       personName: employeeName,
       personType: 'employee',
       method: methodUsed,
+      employeeId: extras?.employeeId,
+      pin: extras?.pin,
     });
     setSuccessName(employeeName);
     setSuccessIsGuest(false);
@@ -215,13 +221,13 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     const employee = validatePin(pin);
     if (employee) {
       setPinError('');
-      handleEmployeeSuccess(employee.name, 'pin');
+      handleEmployeeSuccess(employee.name, 'pin', { employeeId: employee.id, pin });
     } else {
       // Fallback: check if any employees are synced
       const localEmps = getLocalEmployees();
       if (localEmps.length === 0) {
         // No data synced yet — allow with generic name
-        handleEmployeeSuccess('Employee (PIN)', 'pin');
+        handleEmployeeSuccess('Employee (PIN)', 'pin', { pin });
       } else {
         soundError();
         setPinError('Invalid PIN. Please try again.');
@@ -241,6 +247,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
         personName: guestReg.guestName,
         personType: 'guest',
         method: 'qr',
+        guestRegistrationId: guestReg.id,
         guestCompany: guestReg.guestCompany,
         hostEmployeeName: guestReg.hostEmployeeName,
       });
@@ -266,7 +273,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     // Check employee QR codes
     const employee = validateQrCode(code);
     if (employee) {
-      handleEmployeeSuccess(employee.name, 'qr');
+      handleEmployeeSuccess(employee.name, 'qr', { employeeId: employee.id });
     } else {
       handleEmployeeSuccess('Employee (QR)', 'qr');
     }
@@ -298,6 +305,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
         personName: found.guestName,
         personType: 'guest',
         method: 'qr',
+        guestRegistrationId: found.id,
         guestCompany: found.guestCompany,
         hostEmployeeName: found.hostEmployeeName,
       });

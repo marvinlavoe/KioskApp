@@ -3,6 +3,8 @@
  * and caches them in localStorage for offline PIN/QR validation.
  */
 
+import { createAuthHeaders } from './auth';
+
 export interface SyncedEmployee {
   id: string;
   name: string;
@@ -79,10 +81,26 @@ export async function syncEmployeesFromServer(
     const response = await fetch(url, {
       method: 'GET',
       headers: {
-        'Authorization': `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
+        ...createAuthHeaders(apiKey),
       },
     });
+
+    // Handle authentication errors specifically
+    if (response.status === 401 || response.status === 403) {
+      let errorDetails = 'Authentication failed';
+      try {
+        const errorData = await response.json();
+        errorDetails = errorData.detail || errorData.message || JSON.stringify(errorData);
+      } catch {
+        // Ignore parse errors
+      }
+      return {
+        success: false,
+        count: 0,
+        error: `Authentication error: ${errorDetails}. Please re-register the device.`,
+      };
+    }
 
     if (!response.ok) {
       throw new Error(`Server returned ${response.status}`);
@@ -93,24 +111,10 @@ export async function syncEmployeesFromServer(
     saveLocalEmployees(employees);
     return { success: true, count: employees.length };
   } catch (error) {
-    // If server is unreachable, fall back to mock data for demo
-    const { employees: mockEmployees } = await import('@/lib/mock-data');
-    const synced: SyncedEmployee[] = mockEmployees.map(emp => ({
-      id: emp.id,
-      name: emp.name,
-      email: emp.email,
-      department: emp.department,
-      position: emp.position,
-      avatar: emp.avatar,
-      pin: emp.id.replace('EMP', ''), // Demo: EMP001 → PIN 001
-      qrCode: `MYDE-${emp.id}`,
-      faceEnrolled: false,
-    }));
-    saveLocalEmployees(synced);
     return {
-      success: true,
-      count: synced.length,
-      error: 'Used demo data (server unreachable)',
+      success: false,
+      count: 0,
+      error: error instanceof Error ? error.message : 'Server unreachable',
     };
   }
 }

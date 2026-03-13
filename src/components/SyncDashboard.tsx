@@ -47,7 +47,7 @@ export default function SyncDashboard({ open, onClose }: SyncDashboardProps) {
     hapticMedium();
     const config = getDeviceConfig();
     const url = getEffectiveServerUrl(config);
-    const result = await syncToServer(url, config.apiKey);
+    const result = await syncToServer(url, config.apiKey, config.deviceId);
     setLastResult(result);
     if (result.synced > 0) soundSuccess();
     refresh();

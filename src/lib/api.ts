@@ -10,6 +10,7 @@
 
 import { SyncedEmployee } from './employee-store';
 import { AccessPoint } from './kiosk-data';
+import { createAuthHeaders } from './auth';
 
 // Get API base URL from environment variables
 // Fallback to empty string if not set (will need to be provided by device config)
@@ -145,16 +146,7 @@ export async function apiDelete<T = unknown>(
   return fetchApi<T>(endpoint, { method: 'DELETE', headers });
 }
 
-// ── Authentication Helpers ──
-
-/**
- * Create authorization headers with API key
- */
-export function createAuthHeaders(apiKey: string): Record<string, string> {
-  return {
-    'Authorization': `Bearer ${apiKey}`,
-  };
-}
+export { createAuthHeaders } from './auth';
 
 // ── Employee Endpoints ──
 
@@ -261,6 +253,81 @@ export interface CheckOutRequest {
   method: 'pin' | 'qr' | 'face';
 }
 
+export interface IntegrationCheckInRequest {
+  id: string;
+  type: 'employee-check-in' | 'employee-check-out' | 'guest-check-in' | 'guest-check-out';
+  personName: string;
+  personType: 'employee' | 'guest';
+  method: 'qr' | 'face' | 'pin' | 'form';
+  timestamp: string;
+  // Device identifier for backend attribution
+  deviceId?: string;
+  // Employee fields
+  employeeId?: string;
+  pin?: string;
+  // Guest fields
+  guestRegistrationId?: string;
+  guestCompany?: string;
+  guestPhone?: string;
+  guestPurpose?: string;
+  hostEmployeeId?: string;
+  hostEmployeeName?: string;
+  notes?: string;
+  // Photo data for face recognition
+  faceImageData?: string;
+}
+
+export async function postIntegrationCheckIn(
+  serverUrl: string,
+  apiKey: string,
+  data: IntegrationCheckInRequest
+): Promise<ApiResponse<unknown>> {
+  const baseUrl = serverUrl.replace(/\/$/, '');
+  let url = `${baseUrl}/api/hr/attendance/integrations/checkins`;
+
+  // Use proxy in development to avoid CORS issues
+  if (import.meta.env.DEV && !url.startsWith('/api-proxy')) {
+    url = `/api-proxy/${url}`;
+  }
+
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        ...createAuthHeaders(apiKey),
+      },
+      body: JSON.stringify(data),
+    });
+
+    const contentType = response.headers.get('content-type');
+    let responseData: unknown = undefined;
+    if (contentType && contentType.includes('application/json')) {
+      try {
+        responseData = await response.json();
+      } catch {
+        // ignore parse errors
+      }
+    }
+
+    if (!response.ok) {
+      return {
+        success: false,
+        error: `HTTP ${response.status}: ${response.statusText}`,
+        data: responseData,
+      };
+    }
+
+    return { success: true, data: responseData };
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error occurred',
+    };
+  }
+}
+
 /**
  * Check in employee
  */
@@ -345,7 +412,7 @@ export async function checkServerHealth(
     
     // Add API key if provided
     if (apiKey) {
-      headers['Authorization'] = `Bearer ${apiKey}`;
+      Object.assign(headers, createAuthHeaders(apiKey));
     }
     
     const response = await fetch(url, {
@@ -430,7 +497,7 @@ export async function requestPairingToken(
     
     // Add API key if provided
     if (apiKey) {
-     headers['Authorization'] = `Bearer ${apiKey}`;
+     Object.assign(headers, createAuthHeaders(apiKey));
     }
     const response = await fetch(url, {
       method: 'POST',
@@ -703,4 +770,3 @@ export function isApiConfigured(): boolean {
 export function getApiBaseUrl(): string {
   return getBaseUrl();
 }
-
