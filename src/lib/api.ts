@@ -735,6 +735,77 @@ export async function checkOutGuest(
 }
 
 /**
+ * Register new guest and check them in using dedicated endpoint
+ */
+export interface GuestRegistrationCheckInRequest {
+  id?: string;
+  type: 'guest-check-in';
+  personName: string;
+  personType: 'guest';
+  method: 'qr' | 'form' | 'manual';
+  timestamp: string;
+  deviceId?: string;
+  guestCompany?: string;
+  guestPhone?: string;
+  guestPurpose?: string;
+  hostEmployeeId?: string;
+  hostEmployeeName?: string;
+  guestRegistrationId?: string;
+  notes?: string;
+}
+
+export async function registerAndCheckInGuest(
+  serverUrl: string,
+  apiKey: string,
+  data: GuestRegistrationCheckInRequest
+): Promise<ApiResponse<{ registrationId: string; guestId?: string }>> {
+  const baseUrl = serverUrl.replace(/\/$/, '');
+  let url = `${baseUrl}/api/hr/attendance/integrations/guests/registrations`;
+  
+  if (import.meta.env.DEV && !url.startsWith('/api-proxy')) {
+    url = `/api-proxy/${url}`;
+  }
+
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        ...createAuthHeaders(apiKey),
+      },
+      body: JSON.stringify(data),
+    });
+
+    const contentType = response.headers.get('content-type');
+    let responseData: { registrationId: string; guestId?: string } | undefined;
+    if (contentType && contentType.includes('application/json')) {
+      try {
+        responseData = await response.json();
+      } catch {
+        // ignore parse errors
+      }
+    }
+
+    if (!response.ok) {
+      return {
+        success: false,
+        error: `HTTP ${response.status}: ${response.statusText}`,
+        data: responseData,
+      };
+    }
+
+    return { success: true, data: responseData };
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error occurred',
+    };
+  }
+}
+
+
+/**
  * Get guest by badge number
  */
 export async function getGuestByBadge(

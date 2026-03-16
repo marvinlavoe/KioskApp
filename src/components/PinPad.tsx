@@ -22,7 +22,7 @@ export default function PinPad({ onSubmit, onBack, submitLabel = 'Submit', maxLe
   const canSubmit = pin.length >= minLength;
 
   return (
-    <div className="space-y-6 md:space-y-8 animate-slide-up">
+    <div className="space-y-6 md:space-y-8 animate-slide-up mb-8">
       <button
         onClick={onBack}
         className="flex items-center gap-2 text-base text-muted-foreground hover:text-foreground transition-colors touch-manipulation"
@@ -91,7 +91,7 @@ export default function PinPad({ onSubmit, onBack, submitLabel = 'Submit', maxLe
         onClick={() => canSubmit && onSubmit(pin)}
         disabled={!canSubmit}
         size="lg"
-        className="w-full max-w-xs md:max-w-sm mx-auto block teams-gradient text-primary-foreground border-0 text-lg md:text-xl py-6 md:py-7 rounded-xl touch-manipulation disabled:opacity-40"
+        className="w-full max-w-xs md:max-w-sm mx-auto flex items-center justify-center teams-gradient text-primary-foreground border-0 text-lg md:text-xl py-6 md:py-7 rounded-xl touch-manipulation disabled:opacity-40"
       >
         {submitLabel}
       </Button>

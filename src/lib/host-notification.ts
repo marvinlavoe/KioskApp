@@ -19,7 +19,7 @@ export interface GuestArrivalNotification {
 
 /**
  * Notify the host employee via the admin server API.
- * POST /api/notifications/guest-arrival
+ * POST /api/hr/attendance/integrations/notifications/guest-arrival
  */
 export async function notifyHostOfGuestArrival(
   notification: GuestArrivalNotification
@@ -33,7 +33,7 @@ export async function notifyHostOfGuestArrival(
 
   try {
     const baseUrl = serverUrl.replace(/\/$/, '');
-    let url = `${baseUrl}/api/notifications/guest-arrival`;
+    let url = `${baseUrl}/api/hr/attendance/integrations/notifications/guest-arrival`;
     if (import.meta.env.DEV && !url.startsWith('/api-proxy')) url = `/api-proxy/${url}`;
 
     const response = await fetch(url, {
@@ -112,7 +112,7 @@ export async function syncPendingNotifications(): Promise<number> {
   for (const item of pending) {
     try {
       const baseUrl = serverUrl.replace(/\/$/, '');
-      let url = `${baseUrl}/api/notifications/guest-arrival`;
+      let url = `${baseUrl}/api/hr/attendance/integrations/notifications/guest-arrival`;
       if (import.meta.env.DEV && !url.startsWith('/api-proxy')) url = `/api-proxy/${url}`;
 
       const response = await fetch(url, {
