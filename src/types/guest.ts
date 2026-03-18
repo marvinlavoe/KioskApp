@@ -1,5 +1,5 @@
 export interface GuestRegistrationCheckInRequest {
-  id?: string;
+  id: string;
   type: 'guest-check-in';
   personName: string;
   personType: 'guest';

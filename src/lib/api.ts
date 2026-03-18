@@ -760,7 +760,7 @@ export async function registerAndCheckInGuest(
   data: GuestRegistrationCheckInRequest
 ): Promise<ApiResponse<{ registrationId: string; guestId?: string }>> {
   const baseUrl = serverUrl.replace(/\/$/, '');
-  let url = `${baseUrl}/api/hr/attendance/integrations/guests/registrations`;
+  let url = `${baseUrl}/api/hr/attendance/integrations/checkins/guests`;
   
   if (import.meta.env.DEV && !url.startsWith('/api-proxy')) {
     url = `/api-proxy/${url}`;

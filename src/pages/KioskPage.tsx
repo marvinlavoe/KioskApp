@@ -182,24 +182,22 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     const today = new Date().toISOString().split('T')[0];
     const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().split('T')[0];
     
-    const checkInData: any = {
-      guestName: guestData.guestName,
-      guestEmail: guestData.guestEmail || '',
-      visitDate: today,
-      visitEndDate: tomorrow,
-      personName: guestData.guestName,
-      personType: 'guest',
-      method,
-      timestamp: new Date().toISOString(),
-      deviceId: config.deviceId,
-      guestCompany: guestData.guestCompany,
-      guestPhone: guestData.guestPhone,
-      guestPurpose: guestData.guestPurpose,
-      hostEmployeeId: guestData.hostEmployeeId,
-      hostEmployeeName: guestData.hostEmployeeName,
-      guestRegistrationId: guestData.qrCode ? findGuestPreRegistration(guestData.qrCode || '')?.id : undefined,
-      notes: guestData.notes,
-    };
+const checkInData: any = {
+  id: crypto.randomUUID(),
+  type: 'guest-check-in',
+  personName: guestData.guestName,
+  personType: 'guest',
+  method,
+  timestamp: new Date().toISOString(),
+  deviceId: config.deviceId,
+  guestCompany: guestData.guestCompany,
+  guestPhone: guestData.guestPhone,
+  guestPurpose: guestData.guestPurpose,
+  hostEmployeeId: guestData.hostEmployeeId,
+  hostEmployeeName: guestData.hostEmployeeName,
+  guestRegistrationId: guestData.qrCode ? findGuestPreRegistration(guestData.qrCode || '')?.id : undefined,
+  notes: guestData.notes,
+};
 
     const result = await registerAndCheckInGuest(config.serverUrl, config.apiKey, checkInData);
     if (result.success) {
