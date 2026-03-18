@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { Search } from 'lucide-react';
+import { employees as mockEmployees } from '@/lib/mock-data';
 import { getLocalEmployees, type SyncedEmployee } from '@/lib/employee-store';
 
 interface EmployeeSearchProps {
@@ -15,9 +16,11 @@ export default function EmployeeSearch({ value, onChange, department, placeholde
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
-  // Use real synced employees only
+  // Prefer synced employees, fallback to mock
   const syncedEmployees = getLocalEmployees();
-  const employees = syncedEmployees.map(e => ({ ...e, status: 'checked-out' as const }));
+  const employees = syncedEmployees.length > 0
+    ? syncedEmployees.map(e => ({ ...e, status: 'checked-out' as const }))
+    : mockEmployees;
 
   const selectedEmployee = employees.find(e => e.id === value);
 

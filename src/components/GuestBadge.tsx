@@ -115,7 +115,7 @@ export default function GuestBadge({ data, onClose }: GuestBadgeProps) {
           <h1>${config.deviceLocation || 'MYDE Ghana'}</h1>
           <h2>Visitor Badge</h2>
         </div>
-        <div class="badge-type"><span style="background:#4a50a5;color:white;padding:2px 8px;border-radius:10px;margin-right:8px;">GUEST</span>${purposeLabel}</div>
+        <div class="badge-type">${purposeLabel}</div>
         <div class="content">
           <div class="guest-name">${data.guestName}</div>
           ${data.company ? `<div class="field"><div class="field-label">Company</div><div class="field-value">${data.company}</div></div>` : ''}
@@ -163,9 +163,8 @@ export default function GuestBadge({ data, onClose }: GuestBadgeProps) {
           </div>
 
           {/* Badge type */}
-          <div className="bg-accent text-accent-foreground flex items-center justify-center gap-2 py-1.5 border-b">
-            <span className="text-[10px] bg-primary text-primary-foreground px-2 py-0.5 rounded-full font-black tracking-widest">GUEST</span>
-            <span className="text-xs font-bold tracking-widest uppercase">{purposeLabel}</span>
+          <div className="bg-accent text-accent-foreground text-center py-1.5 text-xs font-bold tracking-widest uppercase border-b">
+            {purposeLabel}
           </div>
 
           {/* Badge content */}
