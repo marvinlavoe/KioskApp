@@ -13,6 +13,7 @@ export interface OfflineCheckIn {
   synced: boolean;
   // Employee fields
   employeeId?: string;
+  pin?: string;
   // Guest fields
   guestCompany?: string;
   guestPhone?: string;
@@ -78,19 +79,30 @@ export async function syncToServer(serverUrl: string, apiKey: string): Promise<{
 
   for (const record of pending) {
     try {
-      // In production: POST to server
-      // const res = await fetch(`${serverUrl}/api/checkins`, {
-      //   method: 'POST',
-      //   headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      //   body: JSON.stringify(record),
-      // });
-      // if (!res.ok) throw new Error('Server error');
+      const endpoint = record.personType === 'employee' 
+        ? `${serverUrl}/api/hr/attendance/integrations/checkins/employees`
+        : `${serverUrl}/api/hr/attendance/integrations/checkins/guests`;
+        
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(record),
+      });
 
-      // Mock: mark as synced after brief delay
-      await new Promise(r => setTimeout(r, 100));
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        console.error('Sync failed for record:', record.id, errorData);
+        failed++;
+        continue;
+      }
+
       record.synced = true;
       synced++;
-    } catch {
+    } catch (err) {
+      console.error('Network error during sync:', err);
       failed++;
     }
   }
@@ -118,4 +130,8 @@ export function stopAutoSync(): void {
 export function clearSyncedRecords(): void {
   const queue = getOfflineQueue().filter(r => !r.synced);
   saveQueue(queue);
+}
+
+export function clearAllRecords(): void {
+  saveQueue([]);
 }
