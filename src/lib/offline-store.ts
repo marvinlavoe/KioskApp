@@ -87,7 +87,11 @@ export async function syncToServer(
   options?: { source?: 'auto' | 'manual' }
 ): Promise<{ synced: number; failed: number }> {
   const queue = getOfflineQueue();
-  const pending = queue.filter(r => !r.synced);
+  // Sync oldest-first so dependent events (e.g. guest check-out after check-in) arrive in order.
+  const pending = queue
+    .filter(r => !r.synced)
+    .slice()
+    .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
 
   if (pending.length === 0) return { synced: 0, failed: 0 };
 

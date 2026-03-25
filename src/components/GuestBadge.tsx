@@ -13,7 +13,7 @@ interface GuestBadgeData {
   hostName?: string;
   checkInTime: string;
   date: string;
-  badgeCode?: string; // unique code for QR-based check-out
+  badgeCode: string; // unique code for QR-based check-out
 }
 
 interface GuestBadgeProps {
@@ -21,14 +21,10 @@ interface GuestBadgeProps {
   onClose: () => void;
 }
 
-function generateBadgeCode(): string {
-  return `MYDE-B${Date.now().toString(36).toUpperCase()}`;
-}
-
 export default function GuestBadge({ data, onClose }: GuestBadgeProps) {
   const badgeRef = useRef<HTMLDivElement>(null);
   const config = getDeviceConfig();
-  const badgeCode = useMemo(() => data.badgeCode || generateBadgeCode(), [data.badgeCode]);
+  const badgeCode = useMemo(() => data.badgeCode, [data.badgeCode]);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [qrError, setQrError] = useState<string | null>(null);
 

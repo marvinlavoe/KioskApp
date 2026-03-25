@@ -823,6 +823,58 @@ export async function getGuestByBadge(
 }
 
 /**
+ * Get guest by badge number (explicit serverUrl; works with device-config base URLs)
+ */
+export async function getGuestByBadgeFromServer(
+  serverUrl: string,
+  apiKey: string,
+  badgeNumber: string
+): Promise<ApiResponse<Guest>> {
+  const baseUrl = serverUrl.replace(/\/$/, '');
+  let url = `${baseUrl}/api/hr/attendance/integrations/guests/badge/${encodeURIComponent(badgeNumber)}`;
+
+  if (import.meta.env.DEV && !url.startsWith('/api-proxy')) {
+    url = `/api-proxy/${url}`;
+  }
+
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        ...createAuthHeaders(apiKey),
+      },
+    });
+
+    const contentType = response.headers.get('content-type');
+    let responseData: Guest | undefined;
+    if (contentType && contentType.includes('application/json')) {
+      try {
+        responseData = await response.json();
+      } catch {
+        // ignore parse errors
+      }
+    }
+
+    if (!response.ok) {
+      return {
+        success: false,
+        error: `HTTP ${response.status}: ${response.statusText}`,
+        data: responseData,
+      };
+    }
+
+    return { success: true, data: responseData };
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error occurred',
+    };
+  }
+}
+
+/**
  * Get expected guests for today
  */
 export async function getExpectedGuests(

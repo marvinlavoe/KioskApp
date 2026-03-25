@@ -30,10 +30,11 @@ import SyncDashboard from '@/components/SyncDashboard';
 import SettingsPinGate from '@/components/SettingsPinGate';
 import GuestBadge from '@/components/GuestBadge';
 import { guestRegistrations, findGuestPreRegistration, type GuestPreRegistration, type GuestRegistrationCheckInRequest } from '@/lib/guest-registration';
-import { addCheckIn, requestSync, startAutoSync, stopAutoSync } from '@/lib/offline-store';
+import { addCheckIn, getOfflineQueue, requestSync, startAutoSync, stopAutoSync } from '@/lib/offline-store';
 import { getDeviceConfig, getEffectiveServerUrl } from '@/lib/device-config';
 import { soundButtonPress, soundCheckIn, soundCheckOut, soundError, hapticLight } from '@/lib/haptics';
 import { notifyHostOfGuestArrival } from '@/lib/host-notification';
+import { getGuestByBadgeFromServer } from '@/lib/api';
 import {
   validatePin,
   validateQrCode,
@@ -128,7 +129,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   const [badgeData, setBadgeData] = useState<{
     guestName: string; company?: string; phone?: string;
     purpose?: string; hostName?: string; checkInTime: string; date: string;
-    badgeCode?: string;
+    badgeCode: string;
   } | null>(null);
 
   // Guest flow
@@ -307,9 +308,13 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   const handleGuestQrScanned = useCallback(async (code: string): Promise<boolean> => {
     try {
       setGuestQrError('');
+      const normalized = code.trim();
       const guestReg = findGuestPreRegistration(code);
       const now = new Date();
-      const badgeCode = `MYDE-B${Date.now().toString(36).toUpperCase()}`;
+      // If this is a known pre-registration QR, keep the same code on the printed badge
+      // so check-out scanning matches what the backend expects.
+      // Otherwise, generate a fresh badge code and use it as the identifier.
+      const badgeCode = guestReg ? normalized : `MYDE-B${Date.now().toString(36).toUpperCase()}`;
       const name = guestReg?.guestName || 'Guest (QR)';
 
       logCheckIn({
@@ -317,9 +322,8 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
         personName: name,
         personType: 'guest',
         method: 'qr',
-        // Backend requires a registration identifier for QR-based guest events.
-        // If the QR isn't a pre-registration code, fall back to using the scanned code.
-        guestRegistrationId: guestReg?.id ?? code.trim(),
+        // Use the printed badge code as the identifier so the same QR can be scanned on checkout.
+        guestRegistrationId: badgeCode,
         guestCompany: guestReg?.guestCompany,
         guestPhone: guestReg?.guestPhone,
         guestPurpose: guestReg?.purpose,
@@ -396,6 +400,8 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
       personName: guestName,
       personType: 'guest',
       method: 'form',
+      // Still store an identifier so badge QR checkout can be linked on the backend.
+      guestRegistrationId: badgeCode,
       guestCompany,
       guestPhone,
       guestPurpose,
@@ -409,7 +415,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     setSuccessMode('check-in');
     setSuccess(true);
     soundCheckIn();
-  setBadgeData({
+    setBadgeData({
       guestName,
       company: guestCompany || undefined,
       phone: guestPhone || undefined,
@@ -433,13 +439,40 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
 
   const handleGuestCheckOut = (e: React.FormEvent) => {
     e.preventDefault();
+    const name = guestName.trim();
+    if (!name) return;
+
+    // Only allow manual check-out if there is a corresponding local check-in.
+    const queue = getOfflineQueue();
+    const lastEventForName = queue
+      .filter((r) => r.personType === 'guest' && r.personName.trim().toLowerCase() === name.toLowerCase())
+      .slice()
+      .sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+      .at(-1);
+
+    if (!lastEventForName || lastEventForName.type !== 'guest-check-in') {
+      soundError();
+      setGuestSignOutError(
+        lastEventForName?.type === 'guest-check-out'
+          ? 'This guest is already checked out.'
+          : 'No check-in found for that name. Please check in first.'
+      );
+      return;
+    }
+
     logCheckIn({
       type: 'guest-check-out',
-      personName: guestName,
+      personName: name,
       personType: 'guest',
       method: 'form',
+      guestRegistrationId: lastEventForName.guestRegistrationId,
+      guestCompany: lastEventForName.guestCompany,
+      guestPhone: lastEventForName.guestPhone,
+      guestPurpose: lastEventForName.guestPurpose,
+      hostEmployeeId: lastEventForName.hostEmployeeId,
+      hostEmployeeName: lastEventForName.hostEmployeeName,
     });
-    setSuccessName(guestName);
+    setSuccessName(name);
     setSuccessIsGuest(true);
     setSuccessMode('check-out');
     setSuccess(true);
@@ -447,39 +480,81 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   };
 
   const handleGuestSignOutQrScanned = useCallback((code: string) => {
-    try {
-      setGuestSignOutError('');
-      const guestReg = findGuestPreRegistration(code);
-      const name = guestReg?.guestName || 'Guest (QR)';
+    void (async () => {
+      try {
+        setGuestSignOutError('');
+        const normalized = code.trim();
 
-      setShowBadge(false);
-      setBadgeData(null);
-      setRedirectSeconds(null);
+        // Require a local check-in for this badge code and prevent double check-outs.
+        const queue = getOfflineQueue();
+        const eventsForBadge = queue
+          .filter((r) => r.personType === 'guest' && r.guestRegistrationId === normalized)
+          .slice()
+          .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+        const lastEvent = eventsForBadge.at(-1);
 
-      logCheckIn({
-        type: 'guest-check-out',
-        personName: name,
-        personType: 'guest',
-        method: 'qr',
-        // Backend requires a registration identifier for QR-based guest events.
-        // If the QR isn't a pre-registration code (e.g. badge QR), use the scanned code.
-        guestRegistrationId: guestReg?.id ?? code.trim(),
-        guestCompany: guestReg?.guestCompany,
-        hostEmployeeId: guestReg?.hostEmployeeId,
-        hostEmployeeName: guestReg?.hostEmployeeName,
-      });
+        if (!lastEvent) {
+          soundError();
+          setGuestSignOutError('No check-in found for this badge. Please check in first.');
+          setGuestSignOutScannerKey((k) => k + 1);
+          return;
+        }
 
-      setSuccessName(name);
-      setSuccessIsGuest(true);
-      setSuccessMode('check-out');
-      setSuccess(true);
-      soundCheckOut();
-    } catch {
-      soundError();
-      setGuestSignOutError('Unable to process QR scan. Please try again.');
-      setGuestSignOutScannerKey((k) => k + 1);
-    }
-  }, [logCheckIn]);
+        if (lastEvent.type === 'guest-check-out') {
+          soundError();
+          setGuestSignOutError('This badge is already checked out.');
+          setGuestSignOutScannerKey((k) => k + 1);
+          return;
+        }
+
+        // If online, try to confirm on the backend before showing a success screen.
+        if (navigator.onLine && effectiveServerUrl && config.apiKey) {
+          // First attempt to sync pending check-ins so the server can recognize this badge.
+          await requestSync(effectiveServerUrl, config.apiKey, config.deviceId, { debounceMs: 0, source: 'auto' });
+
+          const remote = await getGuestByBadgeFromServer(effectiveServerUrl, config.apiKey, normalized);
+          const status = remote.data?.status;
+          if (!remote.success || !remote.data || status !== 'checked-in') {
+            soundError();
+            setGuestSignOutError('Guest not checked in on the server for this badge. Please check in first.');
+            setGuestSignOutScannerKey((k) => k + 1);
+            return;
+          }
+        }
+
+        const guestReg = findGuestPreRegistration(code);
+        const name = lastEvent.personName || guestReg?.guestName || 'Guest';
+
+        setShowBadge(false);
+        setBadgeData(null);
+        setRedirectSeconds(null);
+
+        logCheckIn({
+          type: 'guest-check-out',
+          personName: name,
+          personType: 'guest',
+          method: 'qr',
+          // Badge QR encodes the identifier used during check-in (badgeCode).
+          guestRegistrationId: normalized,
+          guestCompany: lastEvent.guestCompany || guestReg?.guestCompany,
+          guestPhone: lastEvent.guestPhone || guestReg?.guestPhone,
+          guestPurpose: lastEvent.guestPurpose || guestReg?.purpose,
+          hostEmployeeId: lastEvent.hostEmployeeId || guestReg?.hostEmployeeId,
+          hostEmployeeName: lastEvent.hostEmployeeName || guestReg?.hostEmployeeName,
+        });
+
+        setSuccessName(name);
+        setSuccessIsGuest(true);
+        setSuccessMode('check-out');
+        setSuccess(true);
+        soundCheckOut();
+      } catch {
+        soundError();
+        setGuestSignOutError('Unable to process QR scan. Please try again.');
+        setGuestSignOutScannerKey((k) => k + 1);
+      }
+    })();
+  }, [config.apiKey, config.deviceId, effectiveServerUrl, logCheckIn]);
 
   const handleOpenSettings = () => {
     if (config.settingsPin) {
@@ -782,7 +857,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
                   )}
                   <QrScanner key={guestSignOutScannerKey} onScan={handleGuestSignOutQrScanned} />
 
-                  {/* Full Name sign-out (disabled in favor of QR camera scan)
+                  Full Name sign-out (disabled in favor of QR camera scan)
                   <form onSubmit={handleGuestCheckOut} className="space-y-4">
                     <div>
                       <label className="text-sm font-semibold mb-1.5 block">Full Name *</label>
@@ -802,7 +877,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
                       <LogOut className="w-5 h-5 mr-2" /> Sign Out
                     </Button>
                   </form>
-                  */}
+                 
                 </div>
               </div>
             </div>
