@@ -17,6 +17,7 @@ export default function QrScanner({ onScan, active = true }: QrScannerProps) {
   useEffect(() => {
     if (!active || !containerRef.current) return;
 
+    let cancelled = false;
     const scannerId = `qr-scanner-${Date.now()}`;
     const div = document.createElement('div');
     div.id = scannerId;
@@ -27,6 +28,27 @@ export default function QrScanner({ onScan, active = true }: QrScannerProps) {
     scannerRef.current = scanner;
     scannedRef.current = false;
 
+    let stopPromise: Promise<void> | null = null;
+    const safeStopAndClear = async () => {
+      if (stopPromise) return stopPromise;
+      stopPromise = (async () => {
+        // `html5-qrcode` methods can throw synchronously depending on state/platform.
+        try {
+          await scanner.stop();
+        } catch {
+          // ignore
+        }
+        try {
+          // Best-effort DOM cleanup; avoids leftover video overlay on some webviews.
+          // `clear()` may throw if start never completed.
+          await scanner.clear();
+        } catch {
+          // ignore
+        }
+      })();
+      return stopPromise;
+    };
+
     scanner.start(
       { facingMode: 'environment' },
       { fps: 10, qrbox: { width: 250, height: 250 } },
@@ -34,22 +56,24 @@ export default function QrScanner({ onScan, active = true }: QrScannerProps) {
         if (!scannedRef.current) {
           scannedRef.current = true;
           onScan(decodedText);
-          scanner.stop().catch(() => {});
+          void safeStopAndClear();
         }
       },
       () => {},
     ).then(() => {
+      if (cancelled) return;
       setScanning(true);
       setError(null);
     }).catch((err: any) => {
+      if (cancelled) return;
       setError(err?.message || 'Camera not available');
       setScanning(false);
     });
 
     return () => {
-      scanner.stop().catch(() => {});
+      cancelled = true;
+      void safeStopAndClear();
       scannerRef.current = null;
-      setScanning(false);
     };
   }, [active, onScan]);
 

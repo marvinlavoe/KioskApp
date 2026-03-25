@@ -283,7 +283,14 @@ export async function postIntegrationCheckIn(
   data: IntegrationCheckInRequest
 ): Promise<ApiResponse<unknown>> {
   const baseUrl = serverUrl.replace(/\/$/, '');
-  let url = `${baseUrl}/api/hr/attendance/integrations/checkins`;
+  let url;
+  if (data.personType === 'employee') {
+    url = `${baseUrl}/api/hr/attendance/integrations/checkins/employees`;
+  } else if (data.personType === 'guest') {
+    url = `${baseUrl}/api/hr/attendance/integrations/checkins/guests`;
+  } else {
+    throw new Error(`Unknown personType: ${data.personType}`);
+  }
 
   // Use proxy in development to avoid CORS issues
   if (import.meta.env.DEV && !url.startsWith('/api-proxy')) {

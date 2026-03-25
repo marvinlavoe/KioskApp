@@ -30,9 +30,8 @@ import SyncDashboard from '@/components/SyncDashboard';
 import SettingsPinGate from '@/components/SettingsPinGate';
 import GuestBadge from '@/components/GuestBadge';
 import { guestRegistrations, findGuestPreRegistration, type GuestPreRegistration, type GuestRegistrationCheckInRequest } from '@/lib/guest-registration';
-import { addCheckIn } from '@/lib/offline-store';
+import { addCheckIn, requestSync, startAutoSync, stopAutoSync } from '@/lib/offline-store';
 import { getDeviceConfig, getEffectiveServerUrl } from '@/lib/device-config';
-import { registerAndCheckInGuest } from '@/lib/api';
 import { soundButtonPress, soundCheckIn, soundCheckOut, soundError, hapticLight } from '@/lib/haptics';
 import { notifyHostOfGuestArrival } from '@/lib/host-notification';
 import {
@@ -119,6 +118,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   const [successMode, setSuccessMode] = useState<FlowMode>('check-in');
   const [successName, setSuccessName] = useState('');
   const [successIsGuest, setSuccessIsGuest] = useState(false);
+  const [redirectSeconds, setRedirectSeconds] = useState<number | null>(null);
   const [syncOpen, setSyncOpen] = useState(false);
   const [settingsGateOpen, setSettingsGateOpen] = useState(false);
   const [pinError, setPinError] = useState('');
@@ -135,6 +135,9 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   const [guestCheckInMethod, setGuestCheckInMethod] = useState<GuestCheckInMethod>(null);
   const [guestQrInput, setGuestQrInput] = useState('');
   const [guestQrError, setGuestQrError] = useState('');
+  const [guestQrScannerKey, setGuestQrScannerKey] = useState(0);
+  const [guestSignOutError, setGuestSignOutError] = useState('');
+  const [guestSignOutScannerKey, setGuestSignOutScannerKey] = useState(0);
 
   // Guest form state
   const [guestName, setGuestName] = useState('');
@@ -147,6 +150,28 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   const [guestNotes, setGuestNotes] = useState('');
 
   const config = getDeviceConfig();
+  const effectiveServerUrl = getEffectiveServerUrl(config);
+
+  const trySyncCheckIns = useCallback(() => {
+    if (!effectiveServerUrl || !config.apiKey) return;
+    void requestSync(effectiveServerUrl, config.apiKey, config.deviceId);
+  }, [effectiveServerUrl, config.apiKey, config.deviceId]);
+
+  const logCheckIn = useCallback((record: Parameters<typeof addCheckIn>[0]) => {
+    addCheckIn(record);
+    trySyncCheckIns();
+  }, [trySyncCheckIns]);
+
+  // Auto-sync check-ins when online (and once on mount)
+  useEffect(() => {
+    if (!effectiveServerUrl || !config.apiKey) return;
+    startAutoSync(effectiveServerUrl, config.apiKey, config.deviceId, undefined, {
+      intervalMs: 0,
+      syncOnOnline: true,
+      syncImmediately: true,
+    });
+    return () => stopAutoSync();
+  }, [effectiveServerUrl, config.apiKey, config.deviceId]);
 
   // Helper: notify host after guest check-in
   const sendHostNotification = useCallback((params: {
@@ -166,49 +191,8 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   }, []);
 
   // Helper: register guest with server API
-  const registerGuestWithServer = useCallback(async (guestData: {
-    guestName: string;
-    guestEmail?: string;
-    guestCompany?: string;
-    guestPhone?: string;
-    guestPurpose: string;
-    hostEmployeeId?: string;
-    hostEmployeeName?: string;
-    qrCode?: string;
-    notes?: string;
-  }, method: 'qr' | 'form'): Promise<boolean> => {
-    if (!config.serverUrl || !config.apiKey) return false;
-
-    const today = new Date().toISOString().split('T')[0];
-    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-    
-const checkInData: any = {
-  id: crypto.randomUUID(),
-  type: 'guest-check-in',
-  personName: guestData.guestName,
-  personType: 'guest',
-  method,
-  timestamp: new Date().toISOString(),
-  deviceId: config.deviceId,
-  guestCompany: guestData.guestCompany,
-  guestPhone: guestData.guestPhone,
-  guestPurpose: guestData.guestPurpose,
-  hostEmployeeId: guestData.hostEmployeeId,
-  hostEmployeeName: guestData.hostEmployeeName,
-  guestRegistrationId: guestData.qrCode ? findGuestPreRegistration(guestData.qrCode || '')?.id : undefined,
-  notes: guestData.notes,
-};
-
-    const result = await registerAndCheckInGuest(config.serverUrl, config.apiKey, checkInData);
-    if (result.success) {
-      // console.log('Guest registration successful:', result.data);
-      return true;
-    } else {
-      console.error('Guest registration failed:', result.error);
-      soundError();
-      return false;
-    }
-  }, [config]);
+  // Note: Guest check-ins are stored locally first and then auto-synced.
+  // Manual "Sync Now" is only needed if the network/backend is down.
 
 
   // Start employee sync on mount
@@ -229,6 +213,7 @@ const checkInData: any = {
     setGuestCheckInMethod(null);
     setGuestQrInput('');
     setGuestQrError('');
+    setGuestQrScannerKey((k) => k + 1);
     setGuestName('');
     setGuestCompany('');
     setGuestPhone('');
@@ -236,21 +221,46 @@ const checkInData: any = {
     setGuestHost('');
     setGuestHostName('');
     setGuestNotes('');
+    setShowBadge(false);
+    setBadgeData(null);
+    setRedirectSeconds(null);
+    setGuestSignOutError('');
+    setGuestSignOutScannerKey((k) => k + 1);
   }, []);
 
   // Auto-reset timer (don't reset if badge is showing)
   useEffect(() => {
-    if (!success || showBadge) return;
-    const t = setTimeout(resetAll, (config.autoResetSeconds || 3) * 1000);
-    return () => clearTimeout(t);
+    if (!success || showBadge) {
+      setRedirectSeconds(null);
+      return;
+    }
+
+    const seconds = Math.max(1, Math.round(config.autoResetSeconds || 3));
+    setRedirectSeconds(seconds);
+
+    const interval = setInterval(() => {
+      setRedirectSeconds((s) => (s === null ? s : Math.max(0, s - 1)));
+    }, 1000);
+
+    const timeout = setTimeout(() => {
+      clearInterval(interval);
+      setRedirectSeconds(null);
+      resetAll();
+    }, seconds * 1000);
+
+    return () => {
+      clearInterval(interval);
+      clearTimeout(timeout);
+    };
   }, [success, showBadge, config.autoResetSeconds, resetAll]);
 
-  const handleEmployeeSuccess = (
+  const handleEmployeeSuccess = useCallback((
     employeeName: string,
     methodUsed: 'qr' | 'face' | 'pin',
     extras?: { employeeId?: string; pin?: string }
   ) => {
-    addCheckIn({
+    if (!mode) return;
+    logCheckIn({
       type: mode === 'check-in' ? 'employee-check-in' : 'employee-check-out',
       personName: employeeName,
       personType: 'employee',
@@ -263,7 +273,7 @@ const checkInData: any = {
     setSuccessMode(mode!);
     setSuccess(true);
     if (mode === 'check-in') soundCheckIn(); else soundCheckOut();
-  };
+  }, [mode, logCheckIn]);
 
   const handlePinSubmit = async (pin: string) => {
     const employee = await validatePin(pin);
@@ -284,69 +294,77 @@ const checkInData: any = {
   };
 
   const handleQrScanned = useCallback(async (code: string) => {
-    // Check guest registrations first
-    const guestReg = findGuestPreRegistration(code);
-    if (guestReg) {
+    // Employee QR scan - skip guest check
+    const employee = validateQrCode(code);
+    if (employee) {
+      handleEmployeeSuccess(employee.name, 'qr', { employeeId: employee.id });
+      return;
+    }
+    // Fallback for employee
+    handleEmployeeSuccess('Employee (QR)', 'qr');
+  }, [handleEmployeeSuccess]);
+
+  const handleGuestQrScanned = useCallback(async (code: string): Promise<boolean> => {
+    try {
+      setGuestQrError('');
+      const guestReg = findGuestPreRegistration(code);
       const now = new Date();
       const badgeCode = `MYDE-B${Date.now().toString(36).toUpperCase()}`;
-      
-      // Try server registration
-      await registerGuestWithServer({
-        guestName: guestReg.guestName,
-        guestCompany: guestReg.guestCompany,
-        guestPhone: guestReg.guestPhone,
-        guestPurpose: guestReg.purpose,
-        hostEmployeeId: guestReg.hostEmployeeId,
-        hostEmployeeName: guestReg.hostEmployeeName,
-        qrCode: code,
-      }, 'qr');
-      
-      // Always log locally
-      addCheckIn({
+      const name = guestReg?.guestName || 'Guest (QR)';
+
+      logCheckIn({
         type: 'guest-check-in',
-        personName: guestReg.guestName,
+        personName: name,
         personType: 'guest',
         method: 'qr',
-        guestRegistrationId: guestReg.id,
-        guestCompany: guestReg.guestCompany,
-        hostEmployeeName: guestReg.hostEmployeeName,
+        // Backend requires a registration identifier for QR-based guest events.
+        // If the QR isn't a pre-registration code, fall back to using the scanned code.
+        guestRegistrationId: guestReg?.id ?? code.trim(),
+        guestCompany: guestReg?.guestCompany,
+        guestPhone: guestReg?.guestPhone,
+        guestPurpose: guestReg?.purpose,
+        hostEmployeeId: guestReg?.hostEmployeeId,
+        hostEmployeeName: guestReg?.hostEmployeeName,
       });
-      
-      setSuccessName(guestReg.guestName);
+
+      setSuccessName(name);
       setSuccessIsGuest(true);
       setSuccessMode('check-in');
       setSuccess(true);
       soundCheckIn();
+
       setBadgeData({
-        guestName: guestReg.guestName,
-        company: guestReg.guestCompany,
-        hostName: guestReg.hostEmployeeName,
+        guestName: name,
+        company: guestReg?.guestCompany,
+        hostName: guestReg?.hostEmployeeName,
         checkInTime: now.toLocaleTimeString(),
         date: now.toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }),
         badgeCode: badgeCode,
       });
       setShowBadge(true);
-      sendHostNotification({ 
-        guestName: guestReg.guestName, 
-        company: guestReg.guestCompany, 
-        hostId: guestReg.hostEmployeeId, 
-        hostName: guestReg.hostEmployeeName, 
-        badgeCode 
-      });
-      return;
-    }
 
-    // Check employee QR codes
-    const employee = validateQrCode(code);
-    if (employee) {
-      handleEmployeeSuccess(employee.name, 'qr', { employeeId: employee.id });
-    } else {
-      handleEmployeeSuccess('Employee (QR)', 'qr');
+      if (guestReg) {
+        sendHostNotification({
+          guestName: guestReg.guestName,
+          company: guestReg.guestCompany,
+          hostId: guestReg.hostEmployeeId,
+          hostName: guestReg.hostEmployeeName,
+          badgeCode,
+        });
+      } else {
+        sendHostNotification({ guestName: name, badgeCode });
+      }
+      return true;
+    } catch {
+      soundError();
+      setGuestQrError('Unable to process QR scan. Please try again.');
+      setGuestQrScannerKey((k) => k + 1);
+      return false;
     }
-  }, [mode, registerGuestWithServer, config.deviceId]);
+  }, [logCheckIn, sendHostNotification]);
 
   const handleFaceCaptured = useCallback((imageData: string) => {
-    addCheckIn({
+    logCheckIn({
       type: mode === 'check-in' ? 'employee-check-in' : 'employee-check-out',
       personName: 'Employee (Face ID)',
       personType: 'employee',
@@ -358,61 +376,11 @@ const checkInData: any = {
     setSuccessMode(mode!);
     setSuccess(true);
     if (mode === 'check-in') soundCheckIn(); else soundCheckOut();
-  }, [mode]);
+  }, [mode, logCheckIn]);
 
   const handleGuestQrScan = async () => {
-    const found = findGuestPreRegistration(guestQrInput);
-    if (found) {
-      const now = new Date();
-      const badgeCode = `MYDE-B${Date.now().toString(36).toUpperCase()}`;
-      
-      // Try server registration
-      await registerGuestWithServer({
-        guestName: found.guestName,
-        guestCompany: found.guestCompany,
-        guestPhone: found.guestPhone,
-        guestPurpose: found.purpose,
-        hostEmployeeId: found.hostEmployeeId,
-        hostEmployeeName: found.hostEmployeeName,
-        qrCode: guestQrInput,
-      }, 'qr');
-      
-      // Always log locally
-      addCheckIn({
-        type: 'guest-check-in',
-        personName: found.guestName,
-        personType: 'guest',
-        method: 'qr',
-        guestRegistrationId: found.id,
-        guestCompany: found.guestCompany,
-        hostEmployeeName: found.hostEmployeeName,
-      });
-      
-      setSuccessName(found.guestName);
-      setSuccessIsGuest(true);
-      setSuccessMode('check-in');
-      setSuccess(true);
-      soundCheckIn();
-      setBadgeData({
-        guestName: found.guestName,
-        company: found.guestCompany,
-        hostName: found.hostEmployeeName,
-        checkInTime: now.toLocaleTimeString(),
-        date: now.toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }),
-        badgeCode: badgeCode,
-      });
-      setShowBadge(true);
-      sendHostNotification({ 
-        guestName: found.guestName, 
-        company: found.guestCompany, 
-        hostId: found.hostEmployeeId, 
-        hostName: found.hostEmployeeName, 
-        badgeCode 
-      });
-    } else {
-      setGuestQrError('Invalid or expired QR code. Please try again or sign in manually.');
-      soundError();
-    }
+    const ok = await handleGuestQrScanned(guestQrInput);
+    if (ok) setGuestQrInput('');
   };
 
   const handleGuestCheckIn = async (e: React.FormEvent) => {
@@ -422,20 +390,8 @@ const checkInData: any = {
     const now = new Date();
     const badgeCode = `MYDE-B${Date.now().toString(36).toUpperCase()}`;
     
-    // Try server registration
-    await registerGuestWithServer({
-      guestName,
-      guestEmail,
-      guestCompany: guestCompany || undefined,
-      guestPhone: guestPhone || undefined,
-      guestPurpose,
-      hostEmployeeId: guestHost || undefined,
-      hostEmployeeName: guestHostName || undefined,
-      notes: guestNotes,
-    }, 'form');
-    
     // Always log locally
-    addCheckIn({
+    logCheckIn({
       type: 'guest-check-in',
       personName: guestName,
       personType: 'guest',
@@ -477,7 +433,7 @@ const checkInData: any = {
 
   const handleGuestCheckOut = (e: React.FormEvent) => {
     e.preventDefault();
-    addCheckIn({
+    logCheckIn({
       type: 'guest-check-out',
       personName: guestName,
       personType: 'guest',
@@ -489,6 +445,41 @@ const checkInData: any = {
     setSuccess(true);
     soundCheckOut();
   };
+
+  const handleGuestSignOutQrScanned = useCallback((code: string) => {
+    try {
+      setGuestSignOutError('');
+      const guestReg = findGuestPreRegistration(code);
+      const name = guestReg?.guestName || 'Guest (QR)';
+
+      setShowBadge(false);
+      setBadgeData(null);
+      setRedirectSeconds(null);
+
+      logCheckIn({
+        type: 'guest-check-out',
+        personName: name,
+        personType: 'guest',
+        method: 'qr',
+        // Backend requires a registration identifier for QR-based guest events.
+        // If the QR isn't a pre-registration code (e.g. badge QR), use the scanned code.
+        guestRegistrationId: guestReg?.id ?? code.trim(),
+        guestCompany: guestReg?.guestCompany,
+        hostEmployeeId: guestReg?.hostEmployeeId,
+        hostEmployeeName: guestReg?.hostEmployeeName,
+      });
+
+      setSuccessName(name);
+      setSuccessIsGuest(true);
+      setSuccessMode('check-out');
+      setSuccess(true);
+      soundCheckOut();
+    } catch {
+      soundError();
+      setGuestSignOutError('Unable to process QR scan. Please try again.');
+      setGuestSignOutScannerKey((k) => k + 1);
+    }
+  }, [logCheckIn]);
 
   const handleOpenSettings = () => {
     if (config.settingsPin) {
@@ -527,6 +518,11 @@ const checkInData: any = {
           <p className="text-base text-muted-foreground mt-3">
             {new Date().toLocaleTimeString()}
           </p>
+          {redirectSeconds !== null && (
+            <p className="text-sm text-muted-foreground mt-2 font-medium">
+              Returning to start in {redirectSeconds}s…
+            </p>
+          )}
           {/* Print badge button for guests who checked in */}
           {successIsGuest && !isOut && badgeData && !showBadge && (
             <Button
@@ -689,7 +685,7 @@ const checkInData: any = {
             <div className="animate-slide-up space-y-6">
               <div className="text-center space-y-6">
                 <h2 className="text-xl sm:text-2xl font-bold">Scan or Enter QR Code</h2>
-                <QrScanner onScan={handleQrScanned} />
+                <QrScanner key={guestQrScannerKey} onScan={handleGuestQrScanned} />
 
                 <div className="text-muted-foreground text-sm font-medium">— or enter code manually —</div>
                 <Input
@@ -778,17 +774,36 @@ const checkInData: any = {
               <div className="bg-card rounded-2xl border shadow-sm">
                 <div className="p-5 border-b">
                   <h2 className="font-bold text-lg">Guest Sign Out</h2>
-                  <p className="text-sm text-muted-foreground">Enter your name to check out</p>
+                  <p className="text-sm text-muted-foreground">Scan your QR code to sign out</p>
                 </div>
-                <form onSubmit={handleGuestCheckOut} className="p-5 space-y-4">
-                  <div>
-                    <label className="text-sm font-semibold mb-1.5 block">Full Name *</label>
-                    <Input placeholder="Enter the name you signed in with" value={guestName} onChange={(e) => setGuestName(e.target.value)} required className="text-base h-12 rounded-xl" />
-                  </div>
-                  <Button type="submit" size="lg" className="w-full teams-gradient text-primary-foreground border-0 text-lg h-14 rounded-xl touch-manipulation shadow-lg font-bold">
-                    <LogOut className="w-5 h-5 mr-2" /> Sign Out
-                  </Button>
-                </form>
+                <div className="p-5 space-y-4">
+                  {guestSignOutError && (
+                    <p className="text-sm text-destructive font-medium text-center">{guestSignOutError}</p>
+                  )}
+                  <QrScanner key={guestSignOutScannerKey} onScan={handleGuestSignOutQrScanned} />
+
+                  {/* Full Name sign-out (disabled in favor of QR camera scan)
+                  <form onSubmit={handleGuestCheckOut} className="space-y-4">
+                    <div>
+                      <label className="text-sm font-semibold mb-1.5 block">Full Name *</label>
+                      <Input
+                        placeholder="Enter the name you signed in with"
+                        value={guestName}
+                        onChange={(e) => setGuestName(e.target.value)}
+                        required
+                        className="text-base h-12 rounded-xl"
+                      />
+                    </div>
+                    <Button
+                      type="submit"
+                      size="lg"
+                      className="w-full teams-gradient text-primary-foreground border-0 text-lg h-14 rounded-xl touch-manipulation shadow-lg font-bold"
+                    >
+                      <LogOut className="w-5 h-5 mr-2" /> Sign Out
+                    </Button>
+                  </form>
+                  */}
+                </div>
               </div>
             </div>
           )}

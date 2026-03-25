@@ -13,6 +13,9 @@ export interface OfflineCheckIn {
   method: 'qr' | 'face' | 'pin' | 'form';
   timestamp: string;
   synced: boolean;
+  // Sync metadata (local-only; never sent to server)
+  syncedAt?: string;
+  syncSource?: 'auto' | 'manual';
   // Employee fields
   employeeId?: string;
   pin?: string;
@@ -32,6 +35,12 @@ const QUEUE_KEY = 'myde-offline-queue';
 const SYNC_INTERVAL = 30_000; // 30s
 
 let syncTimer: ReturnType<typeof setInterval> | null = null;
+let onlineListener: (() => void) | null = null;
+let syncInFlight: Promise<{ synced: number; failed: number }> | null = null;
+let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let syncDebouncedPromise: Promise<{ synced: number; failed: number }> | null = null;
+let syncDebouncedResolve: ((result: { synced: number; failed: number }) => void) | null = null;
+let syncRerunRequested = false;
 
 export function getOfflineQueue(): OfflineCheckIn[] {
   try {
@@ -74,7 +83,8 @@ export function getRecentRecords(limit = 20): OfflineCheckIn[] {
 export async function syncToServer(
   serverUrl: string,
   apiKey: string,
-  deviceId?: string
+  deviceId?: string,
+  options?: { source?: 'auto' | 'manual' }
 ): Promise<{ synced: number; failed: number }> {
   const queue = getOfflineQueue();
   const pending = queue.filter(r => !r.synced);
@@ -86,10 +96,11 @@ export async function syncToServer(
 
   let synced = 0;
   let failed = 0;
+  const source = options?.source ?? 'auto';
 
   for (const record of pending) {
     try {
-      const { synced: _synced, ...rest } = record;
+      const { synced: _synced, syncedAt: _syncedAt, syncSource: _syncSource, ...rest } = record;
       const payload: IntegrationCheckInRequest = {
         ...rest,
         deviceId,
@@ -98,6 +109,8 @@ export async function syncToServer(
       const res = await postIntegrationCheckIn(serverUrl, apiKey, payload);
       if (!res.success) throw new Error(res.error || 'Server error');
       record.synced = true;
+      record.syncedAt = new Date().toISOString();
+      record.syncSource = source;
       synced++;
     } catch {
       failed++;
@@ -108,18 +121,112 @@ export async function syncToServer(
   return { synced, failed };
 }
 
+/**
+ * Request a sync run (debounced + single-flight).
+ * Safe to call after every check-in/out; failures keep records pending.
+ */
+export function requestSync(
+  serverUrl: string,
+  apiKey: string,
+  deviceId?: string,
+  options?: { debounceMs?: number; source?: 'auto' | 'manual' }
+): Promise<{ synced: number; failed: number }> {
+  const debounceMs = options?.debounceMs ?? 250;
+  const source = options?.source ?? 'auto';
+
+  if (!navigator.onLine) {
+    return Promise.resolve({ synced: 0, failed: getPendingCount() });
+  }
+
+  if (!serverUrl || !apiKey) {
+    return Promise.resolve({ synced: 0, failed: getPendingCount() });
+  }
+
+  if (syncInFlight) {
+    syncRerunRequested = true;
+    return syncInFlight;
+  }
+
+  if (!syncDebouncedPromise) {
+    syncDebouncedPromise = new Promise((resolve) => {
+      syncDebouncedResolve = resolve;
+    });
+  }
+
+  if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
+
+  syncDebounceTimer = setTimeout(async () => {
+    syncDebounceTimer = null;
+
+    const resolve = syncDebouncedResolve;
+    const promise = syncDebouncedPromise;
+    syncDebouncedResolve = null;
+    syncDebouncedPromise = null;
+
+    if (!resolve || !promise) return;
+
+    if (syncInFlight) {
+      syncRerunRequested = true;
+      resolve(await syncInFlight);
+      return;
+    }
+
+    const run = async (): Promise<{ synced: number; failed: number }> => {
+      return syncToServer(serverUrl, apiKey, deviceId, { source });
+    };
+
+    syncInFlight = (async () => {
+      let lastResult = await run();
+      while (syncRerunRequested) {
+        syncRerunRequested = false;
+        const next = await run();
+        lastResult = { synced: lastResult.synced + next.synced, failed: next.failed };
+        if (next.synced === 0) break;
+      }
+      return lastResult;
+    })();
+
+    try {
+      resolve(await syncInFlight);
+    } finally {
+      syncInFlight = null;
+    }
+  }, debounceMs);
+
+  return syncDebouncedPromise;
+}
+
 export function startAutoSync(
   serverUrl: string,
   apiKey: string,
   deviceId?: string,
-  onSync?: (result: { synced: number; failed: number }) => void
+  onSync?: (result: { synced: number; failed: number }) => void,
+  options?: { intervalMs?: number; syncOnOnline?: boolean; syncImmediately?: boolean }
 ): void {
   stopAutoSync();
-  syncTimer = setInterval(async () => {
-    if (!navigator.onLine) return;
-    const result = await syncToServer(serverUrl, apiKey, deviceId);
+
+  const intervalMs = options?.intervalMs ?? SYNC_INTERVAL;
+  const syncOnOnline = options?.syncOnOnline ?? true;
+  const syncImmediately = options?.syncImmediately ?? true;
+
+  const syncOnce = async () => {
+    const result = await requestSync(serverUrl, apiKey, deviceId, { debounceMs: 500, source: 'auto' });
     if (result.synced > 0) onSync?.(result);
-  }, SYNC_INTERVAL);
+  };
+
+  if (syncImmediately) void syncOnce();
+
+  if (syncOnOnline) {
+    onlineListener = () => void syncOnce();
+    window.addEventListener('online', onlineListener);
+  }
+
+  if (intervalMs > 0) {
+    syncTimer = setInterval(() => {
+      if (!navigator.onLine) return;
+      void syncOnce();
+    }, intervalMs);
+  }
 }
 
 export function stopAutoSync(): void {
@@ -127,6 +234,17 @@ export function stopAutoSync(): void {
     clearInterval(syncTimer);
     syncTimer = null;
   }
+  if (onlineListener) {
+    window.removeEventListener('online', onlineListener);
+    onlineListener = null;
+  }
+  if (syncDebounceTimer) {
+    clearTimeout(syncDebounceTimer);
+    syncDebounceTimer = null;
+  }
+  syncDebouncedPromise = null;
+  syncDebouncedResolve = null;
+  syncRerunRequested = false;
 }
 
 export function clearSyncedRecords(): void {
