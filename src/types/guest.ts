@@ -12,6 +12,6 @@ export interface GuestRegistrationCheckInRequest {
   hostEmployeeId?: string;
   hostEmployeeName?: string;
   guestRegistrationId?: string;
+  badgeCode?: string;
   notes?: string;
 }
-

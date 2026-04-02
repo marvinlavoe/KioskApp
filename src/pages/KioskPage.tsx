@@ -29,12 +29,13 @@ import FaceCamera from '@/components/FaceCamera';
 import SyncDashboard from '@/components/SyncDashboard';
 import SettingsPinGate from '@/components/SettingsPinGate';
 import GuestBadge from '@/components/GuestBadge';
+import GuestList from '@/components/GuestList';
 import { guestRegistrations, findGuestPreRegistration, type GuestPreRegistration, type GuestRegistrationCheckInRequest } from '@/lib/guest-registration';
 import { addCheckIn, getOfflineQueue, requestSync, startAutoSync, stopAutoSync } from '@/lib/offline-store';
 import { getDeviceConfig, getEffectiveServerUrl } from '@/lib/device-config';
 import { soundButtonPress, soundCheckIn, soundCheckOut, soundError, hapticLight } from '@/lib/haptics';
 import { notifyHostOfGuestArrival } from '@/lib/host-notification';
-import { getGuestByBadgeFromServer } from '@/lib/api';
+import { getGuestByBadgeFromServer, type PeopleGuest } from '@/lib/api';
 import {
   validatePin,
   validateQrCode,
@@ -47,6 +48,69 @@ type UserType = null | 'employee' | 'guest';
 type CheckMethod = null | 'qr' | 'face' | 'pin';
 type FlowMode = 'check-in' | 'check-out';
 type GuestCheckInMethod = null | 'qr' | 'form';
+
+function normalizeLookupValue(value?: string | null): string {
+  return (value || '').trim().toLowerCase();
+}
+
+function sanitizeGuestRegistrationId(
+  guestRegistrationId?: string,
+  badgeCode?: string
+): string | undefined {
+  const normalizedRegistrationId = (guestRegistrationId || '').trim();
+  const normalizedBadgeCode = (badgeCode || '').trim();
+
+  if (!normalizedRegistrationId) return undefined;
+  if (normalizedBadgeCode && normalizedRegistrationId === normalizedBadgeCode) return undefined;
+
+  // Historical local records stored badge/QR values like `MYDE-...` in guestRegistrationId.
+  // Those values are not valid backend registration ids and must not be reused on checkout.
+  if (/^MYDE-/i.test(normalizedRegistrationId)) return undefined;
+
+  return normalizedRegistrationId;
+}
+
+function getLatestEmployeeAttendanceRecord(params: {
+  employeeId?: string;
+  pin?: string;
+  personName?: string;
+}) {
+  const normalizedPin = params.pin?.trim();
+  const normalizedName = normalizeLookupValue(params.personName);
+
+  return getOfflineQueue()
+    .filter((record) => record.personType === 'employee')
+    .filter((record) => {
+      if (params.employeeId && record.employeeId === params.employeeId) return true;
+      if (normalizedPin && record.pin === normalizedPin) return true;
+      if ((params.employeeId || normalizedPin) && normalizedName && normalizeLookupValue(record.personName) === normalizedName) return true;
+      return false;
+    })
+    .slice()
+    .sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+    .at(-1);
+}
+
+function getLatestGuestAttendanceRecord(params: {
+  guestRegistrationId?: string;
+  badgeCode?: string;
+  personName?: string;
+}) {
+  const normalizedName = normalizeLookupValue(params.personName);
+  const normalizedBadgeCode = (params.badgeCode || '').trim();
+
+  return getOfflineQueue()
+    .filter((record) => record.personType === 'guest')
+    .filter((record) => {
+      if (params.guestRegistrationId && record.guestRegistrationId === params.guestRegistrationId) return true;
+      if (normalizedBadgeCode && (record.badgeCode || '').trim() === normalizedBadgeCode) return true;
+      if (normalizedName && normalizeLookupValue(record.personName) === normalizedName) return true;
+      return false;
+    })
+    .slice()
+    .sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+    .at(-1);
+}
 
 const visitPurposes = [
   { value: 'meeting', label: 'Meeting', icon: Users },
@@ -123,6 +187,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   const [syncOpen, setSyncOpen] = useState(false);
   const [settingsGateOpen, setSettingsGateOpen] = useState(false);
   const [pinError, setPinError] = useState('');
+  const [employeeError, setEmployeeError] = useState('');
 
   // Guest badge
   const [showBadge, setShowBadge] = useState(false);
@@ -137,6 +202,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   const [guestQrInput, setGuestQrInput] = useState('');
   const [guestQrError, setGuestQrError] = useState('');
   const [guestQrScannerKey, setGuestQrScannerKey] = useState(0);
+  const [guestCheckInError, setGuestCheckInError] = useState('');
   const [guestSignOutError, setGuestSignOutError] = useState('');
   const [guestSignOutScannerKey, setGuestSignOutScannerKey] = useState(0);
 
@@ -211,10 +277,12 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     setMethod(null);
     setSuccess(false);
     setPinError('');
+    setEmployeeError('');
     setGuestCheckInMethod(null);
     setGuestQrInput('');
     setGuestQrError('');
     setGuestQrScannerKey((k) => k + 1);
+    setGuestCheckInError('');
     setGuestName('');
     setGuestCompany('');
     setGuestPhone('');
@@ -261,6 +329,23 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     extras?: { employeeId?: string; pin?: string }
   ) => {
     if (!mode) return;
+    if (mode === 'check-in' && (extras?.employeeId || extras?.pin)) {
+      const lastRecord = getLatestEmployeeAttendanceRecord({
+        employeeId: extras.employeeId,
+        pin: extras.pin,
+        personName: employeeName,
+      });
+      if (lastRecord?.type === 'employee-check-in') {
+        soundError();
+        const message = 'Employee is already checked in.';
+        if (methodUsed === 'pin') setPinError(message);
+        else setEmployeeError(message);
+        return;
+      }
+    }
+
+    setEmployeeError('');
+    if (methodUsed === 'pin') setPinError('');
     logCheckIn({
       type: mode === 'check-in' ? 'employee-check-in' : 'employee-check-out',
       personName: employeeName,
@@ -277,6 +362,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   }, [mode, logCheckIn]);
 
   const handlePinSubmit = async (pin: string) => {
+    setEmployeeError('');
     const employee = await validatePin(pin);
     if (employee) {
       setPinError('');
@@ -295,6 +381,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   };
 
   const handleQrScanned = useCallback(async (code: string) => {
+    setEmployeeError('');
     // Employee QR scan - skip guest check
     const employee = validateQrCode(code);
     if (employee) {
@@ -308,6 +395,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   const handleGuestQrScanned = useCallback(async (code: string): Promise<boolean> => {
     try {
       setGuestQrError('');
+      setGuestCheckInError('');
       const normalized = code.trim();
       const guestReg = findGuestPreRegistration(code);
       const now = new Date();
@@ -317,13 +405,25 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
       const badgeCode = guestReg ? normalized : `MYDE-B${Date.now().toString(36).toUpperCase()}`;
       const name = guestReg?.guestName || 'Guest (QR)';
 
+      const lastRecord = getLatestGuestAttendanceRecord({
+        guestRegistrationId: guestReg?.id,
+        badgeCode,
+        personName: name,
+      });
+      if (lastRecord?.type === 'guest-check-in') {
+        soundError();
+        setGuestQrError('Guest is already checked in.');
+        setGuestQrScannerKey((k) => k + 1);
+        return false;
+      }
+
       logCheckIn({
         type: 'guest-check-in',
         personName: name,
         personType: 'guest',
         method: 'qr',
-        // Use the printed badge code as the identifier so the same QR can be scanned on checkout.
-        guestRegistrationId: badgeCode,
+        guestRegistrationId: guestReg?.id,
+        badgeCode,
         guestCompany: guestReg?.guestCompany,
         guestPhone: guestReg?.guestPhone,
         guestPurpose: guestReg?.purpose,
@@ -368,6 +468,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   }, [logCheckIn, sendHostNotification]);
 
   const handleFaceCaptured = useCallback((imageData: string) => {
+    setEmployeeError('');
     logCheckIn({
       type: mode === 'check-in' ? 'employee-check-in' : 'employee-check-out',
       personName: 'Employee (Face ID)',
@@ -390,6 +491,15 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   const handleGuestCheckIn = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!guestName.trim()) return;
+    setGuestCheckInError('');
+    setGuestQrError('');
+
+    const lastRecord = getLatestGuestAttendanceRecord({ personName: guestName });
+    if (lastRecord?.type === 'guest-check-in') {
+      soundError();
+      setGuestCheckInError('Guest is already checked in.');
+      return;
+    }
     
     const now = new Date();
     const badgeCode = `MYDE-B${Date.now().toString(36).toUpperCase()}`;
@@ -400,8 +510,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
       personName: guestName,
       personType: 'guest',
       method: 'form',
-      // Still store an identifier so badge QR checkout can be linked on the backend.
-      guestRegistrationId: badgeCode,
+      badgeCode,
       guestCompany,
       guestPhone,
       guestPurpose,
@@ -465,7 +574,11 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
       personName: name,
       personType: 'guest',
       method: 'form',
-      guestRegistrationId: lastEventForName.guestRegistrationId,
+      guestRegistrationId: sanitizeGuestRegistrationId(
+        lastEventForName.guestRegistrationId,
+        lastEventForName.badgeCode
+      ),
+      badgeCode: lastEventForName.badgeCode,
       guestCompany: lastEventForName.guestCompany,
       guestPhone: lastEventForName.guestPhone,
       guestPurpose: lastEventForName.guestPurpose,
@@ -479,6 +592,52 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     soundCheckOut();
   };
 
+  const handleGuestCheckOutFromList = useCallback((guest: PeopleGuest) => {
+    setGuestSignOutError('');
+
+    // Extra safety: prevent local double check-outs (e.g. if not yet reflected in server list).
+    const queue = getOfflineQueue();
+    const matchingEvents = queue
+      .filter((r) => {
+        if (r.personType !== 'guest') return false;
+        const sameBadge = guest.badgeNumber && ((r.badgeCode || r.guestRegistrationId) === guest.badgeNumber);
+        const sameName = r.personName.trim().toLowerCase() === guest.name.trim().toLowerCase();
+        return Boolean(sameBadge || sameName);
+      })
+      .slice()
+      .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    const lastEvent = matchingEvents.at(-1);
+
+    if (lastEvent?.type === 'guest-check-out') {
+      soundError();
+      setGuestSignOutError('This guest is already checked out.');
+      return;
+    }
+
+    logCheckIn({
+      type: 'guest-check-out',
+      personName: guest.name,
+      personType: 'guest',
+      method: 'form',
+      guestRegistrationId: sanitizeGuestRegistrationId(
+        lastEvent?.guestRegistrationId,
+        lastEvent?.badgeCode || guest.badgeNumber
+      ),
+      badgeCode: guest.badgeNumber || lastEvent?.badgeCode || lastEvent?.guestRegistrationId,
+      guestCompany: guest.company || lastEvent?.guestCompany,
+      guestPhone: guest.phone || lastEvent?.guestPhone,
+      guestPurpose: guest.purpose || lastEvent?.guestPurpose,
+      hostEmployeeId: guest.hostEmployeeId || lastEvent?.hostEmployeeId,
+      hostEmployeeName: guest.hostEmployeeName || lastEvent?.hostEmployeeName,
+    });
+
+    setSuccessName(guest.name);
+    setSuccessIsGuest(true);
+    setSuccessMode('check-out');
+    setSuccess(true);
+    soundCheckOut();
+  }, [logCheckIn]);
+
   const handleGuestSignOutQrScanned = useCallback((code: string) => {
     void (async () => {
       try {
@@ -488,7 +647,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
         // Require a local check-in for this badge code and prevent double check-outs.
         const queue = getOfflineQueue();
         const eventsForBadge = queue
-          .filter((r) => r.personType === 'guest' && r.guestRegistrationId === normalized)
+          .filter((r) => r.personType === 'guest' && ((r.badgeCode || r.guestRegistrationId) === normalized))
           .slice()
           .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
         const lastEvent = eventsForBadge.at(-1);
@@ -534,8 +693,11 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
           personName: name,
           personType: 'guest',
           method: 'qr',
-          // Badge QR encodes the identifier used during check-in (badgeCode).
-          guestRegistrationId: normalized,
+          guestRegistrationId: sanitizeGuestRegistrationId(
+            lastEvent.guestRegistrationId,
+            lastEvent.badgeCode || normalized
+          ),
+          badgeCode: normalized,
           guestCompany: lastEvent.guestCompany || guestReg?.guestCompany,
           guestPhone: lastEvent.guestPhone || guestReg?.guestPhone,
           guestPurpose: lastEvent.guestPurpose || guestReg?.purpose,
@@ -650,6 +812,9 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
           onClick={() => {
             hapticLight();
             setPinError('');
+            setEmployeeError('');
+            setGuestCheckInError('');
+            setGuestQrError('');
             if (method) setMethod(null);
             else if (guestCheckInMethod) setGuestCheckInMethod(null);
             else if (mode) setMode(null);
@@ -713,12 +878,18 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
                   <h2 className="text-xl sm:text-2xl font-bold">Scan QR Code</h2>
                   <QrScanner onScan={handleQrScanned} />
                   <p className="text-sm text-muted-foreground">Position your QR code in the camera frame</p>
+                  {employeeError && (
+                    <p className="text-center text-sm text-destructive font-medium animate-slide-up">{employeeError}</p>
+                  )}
                 </div>
               )}
               {method === 'face' && (
                 <div className="text-center space-y-6">
                   <h2 className="text-xl sm:text-2xl font-bold">Facial Recognition</h2>
                   <FaceCamera onCapture={handleFaceCaptured} />
+                  {employeeError && (
+                    <p className="text-center text-sm text-destructive font-medium animate-slide-up">{employeeError}</p>
+                  )}
                 </div>
               )}
               {method === 'pin' && (
@@ -766,7 +937,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
                 <Input
                   placeholder="Enter QR code (e.g. MYDE-GR1-2026)"
                   value={guestQrInput}
-                  onChange={(e) => { setGuestQrInput(e.target.value); setGuestQrError(''); }}
+                  onChange={(e) => { setGuestQrInput(e.target.value); setGuestQrError(''); setGuestCheckInError(''); }}
                   className="text-center text-lg font-mono tracking-wider h-14 rounded-xl"
                 />
                 {guestQrError && (
@@ -793,7 +964,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
                 <form onSubmit={handleGuestCheckIn} className="p-5 space-y-4">
                   <div>
                     <label className="text-sm font-semibold mb-1.5 block">Full Name *</label>
-                    <Input placeholder="Your full name" value={guestName} onChange={(e) => setGuestName(e.target.value)} required className="text-base h-12 rounded-xl" />
+                    <Input placeholder="Your full name" value={guestName} onChange={(e) => { setGuestName(e.target.value); setGuestCheckInError(''); }} required className="text-base h-12 rounded-xl" />
                   </div>
                   <div>
                     <label className="text-sm font-semibold mb-1.5 block">Email Address</label>
@@ -835,6 +1006,9 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
                     <label className="text-sm font-semibold mb-1.5 block">Additional Notes</label>
                     <Textarea placeholder="Any additional information..." value={guestNotes} onChange={(e) => setGuestNotes(e.target.value)} rows={2} className="rounded-xl" />
                   </div>
+                  {guestCheckInError && (
+                    <p className="text-sm text-destructive font-medium text-center">{guestCheckInError}</p>
+                  )}
                   <Button type="submit" size="lg" className="w-full teams-gradient text-primary-foreground border-0 text-lg h-14 rounded-xl touch-manipulation shadow-lg font-bold">
                     <LogIn className="w-5 h-5 mr-2" /> Sign In as Guest
                   </Button>
@@ -849,16 +1023,16 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
               <div className="bg-card rounded-2xl border shadow-sm">
                 <div className="p-5 border-b">
                   <h2 className="font-bold text-lg">Guest Sign Out</h2>
-                  <p className="text-sm text-muted-foreground">Scan your QR code to sign out</p>
+                  <p className="text-sm text-muted-foreground">Search and select your name to sign out</p>
                 </div>
                 <div className="p-5 space-y-4">
                   {guestSignOutError && (
                     <p className="text-sm text-destructive font-medium text-center">{guestSignOutError}</p>
                   )}
-                  <QrScanner key={guestSignOutScannerKey} onScan={handleGuestSignOutQrScanned} />
+                  {/* <QrScanner key={guestSignOutScannerKey} onScan={handleGuestSignOutQrScanned} />
 
-                  Full Name sign-out (disabled in favor of QR camera scan)
-                  <form onSubmit={handleGuestCheckOut} className="space-y-4">
+                  Full Name sign-out (disabled in favor of QR camera scan) */}
+                  {/* <form onSubmit={handleGuestCheckOut} className="space-y-4">
                     <div>
                       <label className="text-sm font-semibold mb-1.5 block">Full Name *</label>
                       <Input
@@ -877,7 +1051,13 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
                       <LogOut className="w-5 h-5 mr-2" /> Sign Out
                     </Button>
                   </form>
-                 
+                  */}
+
+                  <GuestList
+                    serverUrl={effectiveServerUrl}
+                    apiKey={config.apiKey}
+                    onCheckOut={handleGuestCheckOutFromList}
+                  />
                 </div>
               </div>
             </div>

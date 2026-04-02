@@ -318,10 +318,22 @@ export async function postIntegrationCheckIn(
       }
     }
 
-    if (!response.ok) {
+    const rejectedByBackend = typeof responseData === 'object'
+      && responseData !== null
+      && 'accepted' in responseData
+      && responseData.accepted === false;
+
+    if (!response.ok || rejectedByBackend) {
+      const detail = typeof responseData === 'object'
+        && responseData !== null
+        && 'detail' in responseData
+        && typeof responseData.detail === 'string'
+        ? responseData.detail
+        : undefined;
+
       return {
         success: false,
-        error: `HTTP ${response.status}: ${response.statusText}`,
+        error: detail || `HTTP ${response.status}: ${response.statusText}`,
         data: responseData,
       };
     }
@@ -883,6 +895,179 @@ export async function getExpectedGuests(
 ): Promise<ApiResponse<Guest[]>> {
   const params = hostEmployeeId ? { hostEmployeeId } : undefined;
   return apiGet<Guest[]>('/api/hr/attendance/integrations/guests/expected', params as Record<string, string>, createAuthHeaders(apiKey));
+}
+
+// ── HR People Guest List ──
+
+export interface PeopleGuest {
+  id: string;
+  name: string;
+  status?: string;
+  checkedIn?: boolean;
+  checkedOut?: boolean;
+  checkedInAt?: string;
+  checkedOutAt?: string;
+  badgeNumber?: string;
+  company?: string;
+  phone?: string;
+  hostEmployeeId?: string;
+  hostEmployeeName?: string;
+  purpose?: string;
+}
+
+function extractArrayPayload(payload: unknown): unknown[] {
+  if (Array.isArray(payload)) return payload;
+  if (!payload || typeof payload !== 'object') return [];
+
+  const obj = payload as Record<string, unknown>;
+  const candidates = [obj.items, obj.results, obj.data, obj.guests];
+  for (const candidate of candidates) {
+    if (Array.isArray(candidate)) return candidate;
+  }
+  return [];
+}
+
+function normalizePeopleGuest(raw: unknown, index: number): PeopleGuest | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+
+  const firstName = typeof r.firstName === 'string' ? r.firstName : undefined;
+  const lastName = typeof r.lastName === 'string' ? r.lastName : undefined;
+  const name =
+    (typeof r.name === 'string' && r.name) ||
+    (typeof r.fullName === 'string' && r.fullName) ||
+    (firstName || lastName ? [firstName, lastName].filter(Boolean).join(' ') : '') ||
+    '';
+
+  const id =
+    (typeof r.id === 'string' && r.id) ||
+    (typeof r._id === 'string' && r._id) ||
+    (typeof r.uuid === 'string' && r.uuid) ||
+    (name ? `guest-${name}-${index}` : `guest-${index}`);
+
+  if (!name) return null;
+
+  const status = typeof r.status === 'string' ? r.status : undefined;
+  const checkedIn = typeof r.checkedIn === 'boolean' ? r.checkedIn : undefined;
+  const checkedOut = typeof r.checkedOut === 'boolean' ? r.checkedOut : undefined;
+  const badgeNumber =
+    (typeof r.badgeNumber === 'string' && r.badgeNumber) ||
+    (typeof r.badge_number === 'string' && r.badge_number) ||
+    (typeof r.badge === 'string' && r.badge) ||
+    (typeof r.badgeCode === 'string' && r.badgeCode) ||
+    (typeof r.qrCode === 'string' && r.qrCode) ||
+    undefined;
+
+  const checkedInAt =
+    (typeof r.checkedInAt === 'string' && r.checkedInAt) ||
+    (typeof r.checkInAt === 'string' && r.checkInAt) ||
+    (typeof r.actualCheckIn === 'string' && r.actualCheckIn) ||
+    (typeof r.checkIn === 'string' && r.checkIn) ||
+    undefined;
+
+  const checkedOutAt =
+    (typeof r.checkedOutAt === 'string' && r.checkedOutAt) ||
+    (typeof r.checkOutAt === 'string' && r.checkOutAt) ||
+    (typeof r.checkOut === 'string' && r.checkOut) ||
+    (typeof r.checkedOut === 'string' && r.checkedOut) ||
+    undefined;
+
+  const company =
+    (typeof r.company === 'string' && r.company) ||
+    (typeof r.organization === 'string' && r.organization) ||
+    undefined;
+
+  const phone =
+    (typeof r.phone === 'string' && r.phone) ||
+    (typeof r.phoneNumber === 'string' && r.phoneNumber) ||
+    undefined;
+
+  const hostEmployeeId = typeof r.hostEmployeeId === 'string' ? r.hostEmployeeId : undefined;
+  const hostEmployeeName =
+    (typeof r.hostEmployeeName === 'string' && r.hostEmployeeName) ||
+    (typeof r.hostName === 'string' && r.hostName) ||
+    undefined;
+  const purpose = typeof r.purpose === 'string' ? r.purpose : undefined;
+
+  return {
+    id,
+    name,
+    status,
+    checkedIn,
+    checkedOut,
+    checkedInAt,
+    checkedOutAt,
+    badgeNumber,
+    company,
+    phone,
+    hostEmployeeId,
+    hostEmployeeName,
+    purpose,
+  };
+}
+
+/**
+ * Fetch guests from HR People service.
+ * Note: This endpoint is requested by the kiosk UI for guest sign-out selection.
+ */
+export async function getPeopleGuestsFromServer(
+  serverUrl: string,
+  apiKey: string
+): Promise<ApiResponse<PeopleGuest[]>> {
+  const baseUrl = serverUrl.replace(/\/$/, '');
+  let url = `${baseUrl}/api/hr/attendance/integrations/devices/guests`;
+
+  if (import.meta.env.DEV && !url.startsWith('/api-proxy')) {
+    url = `/api-proxy/${url}`;
+  }
+
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        ...createAuthHeaders(apiKey),
+      },
+    });
+
+    const contentType = response.headers.get('content-type');
+    let responseData: unknown = undefined;
+    if (contentType && contentType.includes('application/json')) {
+      try {
+        responseData = await response.json();
+      } catch {
+        // ignore parse errors
+      }
+    }
+
+    if (!response.ok) {
+      const detail = typeof responseData === 'object'
+        && responseData !== null
+        && 'detail' in responseData
+        && typeof responseData.detail === 'string'
+        ? responseData.detail
+        : undefined;
+
+      return {
+        success: false,
+        error: detail || `HTTP ${response.status}: ${response.statusText}`,
+        data: Array.isArray(responseData) ? responseData : undefined,
+      };
+    }
+
+    const items = extractArrayPayload(responseData);
+    const guests = items
+      .map((item, i) => normalizePeopleGuest(item, i))
+      .filter((g): g is PeopleGuest => Boolean(g));
+
+    return { success: true, data: guests };
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error occurred',
+    };
+  }
 }
 
 // ── Utility Functions ──

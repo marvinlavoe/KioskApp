@@ -5,6 +5,20 @@
 
 import { postIntegrationCheckIn, type IntegrationCheckInRequest } from './api';
 
+function sanitizeGuestRegistrationId(
+  guestRegistrationId?: string,
+  badgeCode?: string
+): string | undefined {
+  const normalizedRegistrationId = (guestRegistrationId || '').trim();
+  const normalizedBadgeCode = (badgeCode || '').trim();
+
+  if (!normalizedRegistrationId) return undefined;
+  if (normalizedBadgeCode && normalizedRegistrationId === normalizedBadgeCode) return undefined;
+  if (/^MYDE-/i.test(normalizedRegistrationId)) return undefined;
+
+  return normalizedRegistrationId;
+}
+
 export interface OfflineCheckIn {
   id: string;
   type: 'employee-check-in' | 'employee-check-out' | 'guest-check-in' | 'guest-check-out';
@@ -21,6 +35,8 @@ export interface OfflineCheckIn {
   pin?: string;
   // Guest fields
   guestRegistrationId?: string;
+  // Local badge/QR identifier used by the kiosk for guest checkout flows.
+  badgeCode?: string;
   guestCompany?: string;
   guestPhone?: string;
   guestPurpose?: string;
@@ -104,14 +120,32 @@ export async function syncToServer(
 
   for (const record of pending) {
     try {
-      const { synced: _synced, syncedAt: _syncedAt, syncSource: _syncSource, ...rest } = record;
+      const {
+        synced: _synced,
+        syncedAt: _syncedAt,
+        syncSource: _syncSource,
+        badgeCode: _badgeCode,
+        ...rest
+      } = record;
+      const guestRegistrationId = record.personType === 'guest'
+        ? sanitizeGuestRegistrationId(record.guestRegistrationId, record.badgeCode)
+        : record.guestRegistrationId;
       const payload: IntegrationCheckInRequest = {
         ...rest,
+        guestRegistrationId,
         deviceId,
       };
 
       const res = await postIntegrationCheckIn(serverUrl, apiKey, payload);
-      if (!res.success) throw new Error(res.error || 'Server error');
+      const detail = typeof res.data === 'object'
+        && res.data !== null
+        && 'detail' in res.data
+        && typeof res.data.detail === 'string'
+        ? res.data.detail
+        : undefined;
+      const isAlreadyHandledConflict = Boolean(detail && /already checked (in|out)/i.test(detail));
+
+      if (!res.success && !isAlreadyHandledConflict) throw new Error(res.error || 'Server error');
       record.synced = true;
       record.syncedAt = new Date().toISOString();
       record.syncSource = source;
