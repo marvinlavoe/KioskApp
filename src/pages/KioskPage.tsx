@@ -920,8 +920,8 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
 
           {userType === 'guest' && mode === 'check-in' && !guestCheckInMethod && (
             <div className="space-y-4 animate-slide-up">
-              <h2 className="text-center text-xl sm:text-2xl font-bold mb-6">How would you like to sign in?</h2>
-              <KioskButton icon={QrCode} title="QR Code" subtitle="I have a pre-registration QR code" onClick={() => setGuestCheckInMethod('qr')} />
+              {/* <h2 className="text-center text-xl sm:text-2xl font-bold mb-6">How would you like to sign in?</h2> */}
+              {/* <KioskButton icon={QrCode} title="QR Code" subtitle="I have a pre-registration QR code" onClick={() => setGuestCheckInMethod('qr')} /> */}
               <KioskButton icon={Keyboard} title="Manual Entry" subtitle="Fill in your details manually" onClick={() => setGuestCheckInMethod('form')} />
             </div>
           )}

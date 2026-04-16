@@ -180,10 +180,8 @@ export default function GuestList({
                 {checkedInGuests.map((guest) => {
                   const disabled = checkingOutId === guest.id;
                   return (
-                    <button
-                      key={guest.id}
-                      onClick={() => void handleCheckOut(guest)}
-                      disabled={disabled}
+                    <div
+                      
                       className="w-full flex items-center justify-between gap-4 p-4 rounded-xl bg-card border hover:border-primary/30 hover:shadow-sm transition-all touch-manipulation disabled:opacity-60 disabled:pointer-events-none"
                     >
                       <div className="text-left">
@@ -196,11 +194,17 @@ export default function GuestList({
                           </div>
                         )}
                       </div>
+                      <button
+                        key={guest.id}
+                        onClick={() => void handleCheckOut(guest)}
+                        disabled={disabled}
+                      >
                       <div className="flex items-center gap-2 text-info font-semibold">
                         <LogOut className="w-4 h-4" />
                         {disabled ? 'Checking out…' : 'Check out'}
                       </div>
-                    </button>
+                      </button>
+                    </div>
                   );
                 })}
               </div>

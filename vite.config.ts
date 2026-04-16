@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => ({
     },
     // Proxy configuration for development to avoid CORS issues
     // Use /api-proxy/prefix in your API calls during development
-    // e.g., fetch('/api-proxy/https://litt-crm-backend.onrender.com/api/...')
+    // e.g., fetch('/api-proxy/http://20.0.152.212:8000/api/...')
     proxy: {
       '/api-proxy': {
         target: 'https://litt-crm-backend.onrender.com',

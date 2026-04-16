@@ -190,7 +190,7 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
                   <div>
                     <label className="text-sm font-semibold mb-1.5 block">Server URL *</label>
                     <Input
-                      placeholder="https://litt-crm-backend.onrender.com/"
+                      placeholder="http://20.0.152.212:8000/"
                       value={config.serverUrl}
                       onChange={(e) => update({ serverUrl: e.target.value })}
                       className="text-base h-12 rounded-xl"
@@ -285,7 +285,7 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
 
               <button
                 onClick={() => {
-                  update({ serverUrl: 'https://litt-crm-backend.onrender.com/', apiKey: 'demo-key-12345', connectionType: 'url' });
+                  update({ serverUrl: 'http://20.0.152.212:8000/', apiKey: 'demo-key-12345', connectionType: 'url' });
                   setStep('device');
                 }}
                 className="w-full text-sm text-muted-foreground hover:text-foreground transition-colors text-center py-2"
