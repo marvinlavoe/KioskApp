@@ -35,13 +35,14 @@ import { addCheckIn, getOfflineQueue, requestSync, startAutoSync, stopAutoSync }
 import { getDeviceConfig, getEffectiveServerUrl } from '@/lib/device-config';
 import { soundButtonPress, soundCheckIn, soundCheckOut, soundError, hapticLight } from '@/lib/haptics';
 import { notifyHostOfGuestArrival } from '@/lib/host-notification';
-import { getGuestByBadgeFromServer, type PeopleGuest } from '@/lib/api';
+import { getGuestByBadgeFromServer, recognizeFace, type PeopleGuest } from '@/lib/api';
 import {
   validatePin,
   validateQrCode,
   startEmployeeSync,
   stopEmployeeSync,
   getLocalEmployees,
+  findEmployeeById,
 } from '@/lib/employee-store';
 
 type UserType = null | 'employee' | 'guest';
@@ -51,6 +52,54 @@ type GuestCheckInMethod = null | 'qr' | 'form';
 
 function normalizeLookupValue(value?: string | null): string {
   return (value || '').trim().toLowerCase();
+}
+
+function extractFaceMatchField(
+  payload: unknown,
+  candidateKeys: string[]
+): string | undefined {
+  if (!payload || typeof payload !== 'object') return undefined;
+
+  for (const key of candidateKeys) {
+    const value = (payload as Record<string, unknown>)[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+
+  const nestedKeys = ['employee', 'person', 'match', 'data', 'result'];
+  for (const nestedKey of nestedKeys) {
+    const nestedValue = (payload as Record<string, unknown>)[nestedKey];
+    const nestedResult = extractFaceMatchField(nestedValue, candidateKeys);
+    if (nestedResult) return nestedResult;
+  }
+
+  return undefined;
+}
+
+function resolveFaceMatchEmployee(payload: unknown): {
+  employeeId?: string;
+  employeeName?: string;
+} {
+  const employeeId = extractFaceMatchField(payload, ['employeeId', 'employee_id', 'id']);
+  const matchedEmployee = employeeId ? findEmployeeById(employeeId) : null;
+
+  if (matchedEmployee?.name) {
+    return {
+      employeeId,
+      employeeName: matchedEmployee.name,
+    };
+  }
+
+  const employeeName = extractFaceMatchField(payload, [
+    'personName',
+    'employeeName',
+    'name',
+    'fullName',
+  ]);
+
+  return {
+    employeeId,
+    employeeName,
+  };
 }
 
 function sanitizeGuestRegistrationId(
@@ -188,6 +237,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   const [settingsGateOpen, setSettingsGateOpen] = useState(false);
   const [pinError, setPinError] = useState('');
   const [employeeError, setEmployeeError] = useState('');
+  const [faceSubmitting, setFaceSubmitting] = useState(false);
 
   // Guest badge
   const [showBadge, setShowBadge] = useState(false);
@@ -278,6 +328,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     setSuccess(false);
     setPinError('');
     setEmployeeError('');
+    setFaceSubmitting(false);
     setGuestCheckInMethod(null);
     setGuestQrInput('');
     setGuestQrError('');
@@ -326,18 +377,31 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   const handleEmployeeSuccess = useCallback((
     employeeName: string,
     methodUsed: 'qr' | 'face' | 'pin',
-    extras?: { employeeId?: string; pin?: string }
+    extras?: { employeeId?: string; pin?: string; faceImageData?: string }
   ) => {
     if (!mode) return;
+    const lastRecord = getLatestEmployeeAttendanceRecord({
+      employeeId: extras?.employeeId,
+      pin: extras?.pin,
+      personName: employeeName,
+    });
+
     if (mode === 'check-in' && (extras?.employeeId || extras?.pin)) {
-      const lastRecord = getLatestEmployeeAttendanceRecord({
-        employeeId: extras.employeeId,
-        pin: extras.pin,
-        personName: employeeName,
-      });
       if (lastRecord?.type === 'employee-check-in') {
         soundError();
         const message = 'Employee is already checked in.';
+        if (methodUsed === 'pin') setPinError(message);
+        else setEmployeeError(message);
+        return;
+      }
+    }
+
+    if (mode === 'check-out') {
+      if (!lastRecord || lastRecord.type !== 'employee-check-in') {
+        soundError();
+        const message = lastRecord?.type === 'employee-check-out'
+          ? 'Employee is already checked out.'
+          : 'Employee is not currently checked in.';
         if (methodUsed === 'pin') setPinError(message);
         else setEmployeeError(message);
         return;
@@ -353,6 +417,7 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
       method: methodUsed,
       employeeId: extras?.employeeId,
       pin: extras?.pin,
+      faceImageData: extras?.faceImageData,
     });
     setSuccessName(employeeName);
     setSuccessIsGuest(false);
@@ -468,20 +533,52 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   }, [logCheckIn, sendHostNotification]);
 
   const handleFaceCaptured = useCallback((imageData: string) => {
-    setEmployeeError('');
-    logCheckIn({
-      type: mode === 'check-in' ? 'employee-check-in' : 'employee-check-out',
-      personName: 'Employee (Face ID)',
-      personType: 'employee',
-      method: 'face',
-      faceImageData: imageData.slice(0, 100),
-    });
-    setSuccessName('Employee (Face ID)');
-    setSuccessIsGuest(false);
-    setSuccessMode(mode!);
-    setSuccess(true);
-    if (mode === 'check-in') soundCheckIn(); else soundCheckOut();
-  }, [mode, logCheckIn]);
+    void (async () => {
+      if (!mode) return;
+      if (!effectiveServerUrl || !config.apiKey) {
+        soundError();
+        setEmployeeError('Facial recognition requires a configured server connection.');
+        return;
+      }
+      if (!navigator.onLine) {
+        soundError();
+        setEmployeeError('Facial recognition requires an online connection.');
+        return;
+      }
+      if (faceSubmitting) return;
+
+      setFaceSubmitting(true);
+      setEmployeeError('');
+
+      try {
+        const response = await recognizeFace(effectiveServerUrl, config.apiKey, {
+          deviceId: config.deviceId,
+          faceImageData: imageData,
+        });
+
+        if (!response.success) {
+          soundError();
+          setEmployeeError(response.error || 'Face not recognized. Please try again.');
+          return;
+        }
+
+        const { employeeId, employeeName } = resolveFaceMatchEmployee(response.data);
+
+        if (!employeeId) {
+          soundError();
+          setEmployeeError('Face was accepted, but the server did not return an employee ID.');
+          return;
+        }
+
+        handleEmployeeSuccess(employeeName || 'Employee', 'face', {
+          employeeId,
+          faceImageData: imageData.slice(0, 100),
+        });
+      } finally {
+        setFaceSubmitting(false);
+      }
+    })();
+  }, [config.apiKey, config.deviceId, effectiveServerUrl, faceSubmitting, handleEmployeeSuccess, mode]);
 
   const handleGuestQrScan = async () => {
     const ok = await handleGuestQrScanned(guestQrInput);
@@ -886,7 +983,15 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
               {method === 'face' && (
                 <div className="text-center space-y-6">
                   <h2 className="text-xl sm:text-2xl font-bold">Facial Recognition</h2>
+                  <p className="text-sm text-muted-foreground">
+                    Position your face in the circle. Check-in only succeeds after the server recognizes the face.
+                  </p>
                   <FaceCamera onCapture={handleFaceCaptured} />
+                  {faceSubmitting && (
+                    <p className="text-center text-sm text-muted-foreground font-medium animate-slide-up">
+                      Verifying face with server...
+                    </p>
+                  )}
                   {employeeError && (
                     <p className="text-center text-sm text-destructive font-medium animate-slide-up">{employeeError}</p>
                   )}

@@ -84,6 +84,24 @@ export function addCheckIn(record: Omit<OfflineCheckIn, 'id' | 'synced' | 'times
   return entry;
 }
 
+export function addSyncedCheckIn(
+  record: Omit<OfflineCheckIn, 'id' | 'synced' | 'timestamp' | 'syncedAt'>,
+  options?: { syncedAt?: string; syncSource?: 'auto' | 'manual' }
+): OfflineCheckIn {
+  const entry: OfflineCheckIn = {
+    ...record,
+    id: `offline-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    timestamp: new Date().toISOString(),
+    synced: true,
+    syncedAt: options?.syncedAt ?? new Date().toISOString(),
+    syncSource: options?.syncSource ?? 'manual',
+  };
+  const queue = getOfflineQueue();
+  queue.unshift(entry);
+  saveQueue(queue);
+  return entry;
+}
+
 export function getPendingCount(): number {
   return getOfflineQueue().filter(r => !r.synced).length;
 }

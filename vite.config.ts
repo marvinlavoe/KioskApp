@@ -16,7 +16,7 @@ export default defineConfig(({ mode }) => ({
     // e.g., fetch('/api-proxy/http://20.0.152.212:8000/api/...')
     proxy: {
       '/api-proxy': {
-        target: 'https://litt-crm-backend.onrender.com',
+        target: 'http://20.0.152.212:8000',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api-proxy\//, ''),
       },

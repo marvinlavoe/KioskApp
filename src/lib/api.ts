@@ -277,6 +277,144 @@ export interface IntegrationCheckInRequest {
   faceImageData?: string;
 }
 
+export interface FaceRecognitionRequest {
+  faceImageData: string;
+  deviceId?: string;
+}
+
+export interface FaceRecognitionResponse {
+  accepted?: boolean;
+  detail?: string;
+  employeeId?: string;
+  employeeName?: string;
+  personName?: string;
+  name?: string;
+  employee?: {
+    id?: string;
+    employeeId?: string;
+    name?: string;
+    employeeName?: string;
+    personName?: string;
+  };
+  person?: {
+    id?: string;
+    employeeId?: string;
+    name?: string;
+    employeeName?: string;
+    personName?: string;
+  };
+  match?: {
+    id?: string;
+    employeeId?: string;
+    name?: string;
+    employeeName?: string;
+    personName?: string;
+  };
+}
+
+function parseBase64Image(imageData: string): {
+  rawBase64: string;
+  mimeType: string;
+  dataUrl: string;
+} {
+  const trimmed = imageData.trim();
+  const match = trimmed.match(/^data:([^;]+);base64,(.+)$/);
+  if (match) {
+    return {
+      mimeType: match[1],
+      rawBase64: match[2],
+      dataUrl: trimmed,
+    };
+  }
+
+  return {
+    mimeType: 'image/jpeg',
+    rawBase64: trimmed,
+    dataUrl: `data:image/jpeg;base64,${trimmed}`,
+  };
+}
+
+export async function recognizeFace(
+  serverUrl: string,
+  apiKey: string,
+  data: FaceRecognitionRequest
+): Promise<ApiResponse<FaceRecognitionResponse>> {
+  const baseUrl = serverUrl.replace(/\/$/, '');
+  let url = `${baseUrl}/api/hr/attendance/integrations/faces/recognize`;
+  const { rawBase64, mimeType, dataUrl } = parseBase64Image(data.faceImageData);
+
+  if (import.meta.env.DEV && !url.startsWith('/api-proxy')) {
+    url = `/api-proxy/${url}`;
+  }
+
+  try {
+    let response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        ...createAuthHeaders(apiKey),
+      },
+      body: JSON.stringify({
+        photo: dataUrl,
+        deviceId: data.deviceId,
+        faceImageData: rawBase64,
+        imageBase64: rawBase64,
+        photoBase64: rawBase64,
+        fileBase64: rawBase64,
+        file: rawBase64,
+        photos: [rawBase64],
+        files: [rawBase64],
+        mimeType,
+      }),
+    });
+
+    const contentType = response.headers.get('content-type');
+    let responseData: FaceRecognitionResponse | undefined;
+    if (contentType && contentType.includes('application/json')) {
+      try {
+        responseData = await response.json();
+      } catch {
+        // ignore parse errors
+      }
+    }
+
+    const detail = typeof responseData === 'object'
+      && responseData !== null
+      && 'detail' in responseData
+      && typeof responseData.detail === 'string'
+      ? responseData.detail
+      : undefined;
+
+    const rejectedByBackend = typeof responseData === 'object'
+      && responseData !== null
+      && 'accepted' in responseData
+      && responseData.accepted === false;
+
+    if (!response.ok || rejectedByBackend) {
+      const latestDetail = typeof responseData === 'object'
+        && responseData !== null
+        && 'detail' in responseData
+        && typeof responseData.detail === 'string'
+        ? responseData.detail
+        : undefined;
+
+      return {
+        success: false,
+        error: latestDetail || `HTTP ${response.status}: ${response.statusText}`,
+        data: responseData,
+      };
+    }
+
+    return { success: true, data: responseData };
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error occurred',
+    };
+  }
+}
+
 export async function postIntegrationCheckIn(
   serverUrl: string,
   apiKey: string,
