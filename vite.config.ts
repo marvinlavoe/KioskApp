@@ -13,10 +13,10 @@ export default defineConfig(({ mode }) => ({
     },
     // Proxy configuration for development to avoid CORS issues
     // Use /api-proxy/prefix in your API calls during development
-    // e.g., fetch('/api-proxy/http://20.0.152.212:8000/api/...')
+    // e.g., fetch('/api-proxy/https://myde-erp-bknd.leanicontechnology.org/api/...')
     proxy: {
       '/api-proxy': {
-        target: 'http://20.0.152.212:8000',
+        target: 'https://myde-erp-bknd.leanicontechnology.org',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api-proxy\//, ''),
       },

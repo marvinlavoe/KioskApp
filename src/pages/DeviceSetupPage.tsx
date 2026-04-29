@@ -38,13 +38,30 @@ interface DeviceSetupPageProps {
 type SetupStep = 'server' | 'device' | 'features' | 'done';
 
 export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) {
-  const [config, setConfig] = useState<DeviceConfig>(getDeviceConfig);
+  const [config, setConfig] = useState<DeviceConfig>(() => {
+    const initial = getDeviceConfig();
+    // Auto-fill serverUrl if empty and connectionType is 'url'
+    if (initial.connectionType === 'url' && !initial.serverUrl) {
+      return { ...initial, serverUrl: 'https://myde-erp-bknd.leanicontechnology.org/' };
+    }
+    return initial;
+  });
   const [step, setStep] = useState<SetupStep>('server');
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
   const update = (partial: Partial<DeviceConfig>) => {
-    setConfig(prev => ({ ...prev, ...partial }));
+    setConfig(prev => {
+      let next = { ...prev, ...partial };
+      // Auto-fill serverUrl if switching to 'url' and it's empty
+      if (
+        partial.connectionType === 'url' &&
+        (!partial.serverUrl && !prev.serverUrl)
+      ) {
+        next.serverUrl = 'https://myde-erp-bknd.leanicontechnology.org/';
+      }
+      return next;
+    });
   };
 
   const handleTestConnection = async () => {
@@ -190,7 +207,7 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
                   <div>
                     <label className="text-sm font-semibold mb-1.5 block">Server URL *</label>
                     <Input
-                      placeholder="http://20.0.152.212:8000/"
+                      placeholder="https://myde-erp-bknd.leanicontechnology.org/"
                       value={config.serverUrl}
                       onChange={(e) => update({ serverUrl: e.target.value })}
                       className="text-base h-12 rounded-xl"
@@ -285,7 +302,7 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
 
               <button
                 onClick={() => {
-                  update({ serverUrl: 'http://20.0.152.212:8000/', apiKey: 'demo-key-12345', connectionType: 'url' });
+                  update({ serverUrl: 'https://myde-erp-bknd.leanicontechnology.org/', apiKey: 'demo-key-12345', connectionType: 'url' });
                   setStep('device');
                 }}
                 className="w-full text-sm text-muted-foreground hover:text-foreground transition-colors text-center py-2"
@@ -363,9 +380,9 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
               </div>
 
               <div className="space-y-3">
-                <FeatureToggle icon={Keyboard} title="PIN Entry" description="Employees enter numeric PIN" checked={config.enablePin} onChange={(v) => update({ enablePin: v })} />
-                <FeatureToggle icon={QrCode} title="QR Code Scan" description="Scan personal or guest QR codes" checked={config.enableQr} onChange={(v) => update({ enableQr: v })} />
                 <FeatureToggle icon={ScanFace} title="Face Recognition" description="Use device camera for face ID" checked={config.enableFace} onChange={(v) => update({ enableFace: v })} />
+                <FeatureToggle icon={Keyboard} title="PIN Entry" description="Employees enter numeric PIN" checked={config.enablePin} onChange={(v) => update({ enablePin: v })} />
+                <FeatureToggle icon={QrCode} title="QR Code Scan" description="Scan personal or guest QR codes" checked={config.enableQr} onChange={(v) => update({ enableQr: v })} />               
                 <FeatureToggle icon={Fingerprint} title="Guest Flow" description="Allow guest sign-in at this device" checked={config.enableGuestFlow} onChange={(v) => update({ enableGuestFlow: v })} />
               </div>
 

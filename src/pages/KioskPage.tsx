@@ -956,14 +956,14 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
               <h2 className="text-center text-xl sm:text-2xl font-bold mb-6">
                 Choose {mode === 'check-in' ? 'Check-In' : 'Check-Out'} Method
               </h2>
-              {config.enableQr && (
-                <KioskButton icon={QrCode} title="QR Code" subtitle="Scan your personal QR code" onClick={() => setMethod('qr')} />
-              )}
               {config.enableFace && (
                 <KioskButton icon={ScanFace} title="Facial Recognition" subtitle="Use camera for face ID" onClick={() => setMethod('face')} />
               )}
               {config.enablePin && (
                 <KioskButton icon={Keyboard} title="PIN Entry" subtitle="Enter your numeric PIN" onClick={() => setMethod('pin')} />
+              )}
+              {config.enableQr && (
+                <KioskButton icon={QrCode} title="QR Code" subtitle="Scan your personal QR code" onClick={() => setMethod('qr')} />
               )}
             </div>
           )}
