@@ -269,6 +269,7 @@ export interface IntegrationCheckInRequest {
   guestRegistrationId?: string;
   guestCompany?: string;
   guestPhone?: string;
+  guestEmail?: string;
   guestPurpose?: string;
   hostEmployeeId?: string;
   hostEmployeeName?: string;
@@ -1142,6 +1143,138 @@ function normalizePeopleGuest(raw: unknown, index: number): PeopleGuest | null {
     hostEmployeeName,
     purpose,
   };
+}
+
+// ── HR People Guest Accounts (returning guests) ──
+
+export interface GuestAccount {
+  id: string;
+  name: string;
+  email?: string;
+  phone?: string;
+  company?: string;
+  purpose?: string;
+  hostEmployeeId?: string;
+  hostEmployeeName?: string;
+  lastVisitAt?: string;
+}
+
+function normalizeGuestAccount(raw: unknown, index: number): GuestAccount | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+
+  const firstName = typeof r.firstName === 'string' ? r.firstName : undefined;
+  const lastName = typeof r.lastName === 'string' ? r.lastName : undefined;
+  const name =
+    (typeof r.name === 'string' && r.name) ||
+    (typeof r.fullName === 'string' && r.fullName) ||
+    (firstName || lastName ? [firstName, lastName].filter(Boolean).join(' ') : '') ||
+    '';
+
+  if (!name) return null;
+
+  const id =
+    (typeof r.id === 'string' && r.id) ||
+    (typeof r._id === 'string' && r._id) ||
+    (typeof r.uuid === 'string' && r.uuid) ||
+    `guest-account-${name}-${index}`;
+
+  const email = typeof r.email === 'string' ? r.email : undefined;
+
+  const phone =
+    (typeof r.phone === 'string' && r.phone) ||
+    (typeof r.phoneNumber === 'string' && r.phoneNumber) ||
+    undefined;
+
+  const company =
+    (typeof r.company === 'string' && r.company) ||
+    (typeof r.organization === 'string' && r.organization) ||
+    undefined;
+
+  const purpose = typeof r.purpose === 'string' ? r.purpose : undefined;
+
+  const hostEmployeeId =
+    (typeof r.hostEmployeeId === 'string' && r.hostEmployeeId) || undefined;
+  const hostEmployeeName =
+    (typeof r.hostEmployeeName === 'string' && r.hostEmployeeName) ||
+    (typeof r.hostName === 'string' && r.hostName) ||
+    undefined;
+
+  const lastVisitAt =
+    (typeof r.lastVisitAt === 'string' && r.lastVisitAt) ||
+    (typeof r.lastVisit === 'string' && r.lastVisit) ||
+    (typeof r.lastCheckInAt === 'string' && r.lastCheckInAt) ||
+    undefined;
+
+  return { id, name, email, phone, company, purpose, hostEmployeeId, hostEmployeeName, lastVisitAt };
+}
+
+/**
+ * Fetch previously-registered guest accounts from the HR People service, so
+ * returning visitors can be looked up and their details reused at check-in.
+ */
+export async function getGuestAccountsFromServer(
+  serverUrl: string,
+  apiKey: string
+): Promise<ApiResponse<GuestAccount[]>> {
+  const baseUrl = serverUrl.replace(/\/$/, '');
+  // Trailing slash required: without it the backend 301/308-redirects to the
+  // slashed path, and since the proxied request target is an absolute URL,
+  // that redirect's relative Location header resolves against the dev server
+  // origin instead of the backend, breaking out of the /api-proxy tunnel.
+  let url = `${baseUrl}/api/hr/people/guests/accounts/`;
+
+  if (import.meta.env.DEV && !url.startsWith('/api-proxy')) {
+    url = `/api-proxy/${url}`;
+  }
+
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        ...createAuthHeaders(apiKey),
+      },
+    });
+
+    const contentType = response.headers.get('content-type');
+    let responseData: unknown = undefined;
+    if (contentType && contentType.includes('application/json')) {
+      try {
+        responseData = await response.json();
+      } catch {
+        // ignore parse errors
+      }
+    }
+
+    if (!response.ok) {
+      const detail = typeof responseData === 'object'
+        && responseData !== null
+        && 'detail' in responseData
+        && typeof responseData.detail === 'string'
+        ? responseData.detail
+        : undefined;
+
+      return {
+        success: false,
+        error: detail || `HTTP ${response.status}: ${response.statusText}`,
+        data: Array.isArray(responseData) ? responseData : undefined,
+      };
+    }
+
+    const items = extractArrayPayload(responseData);
+    const accounts = items
+      .map((item, i) => normalizeGuestAccount(item, i))
+      .filter((g): g is GuestAccount => Boolean(g));
+
+    return { success: true, data: accounts };
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error occurred',
+    };
+  }
 }
 
 /**

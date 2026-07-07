@@ -39,6 +39,7 @@ export interface OfflineCheckIn {
   badgeCode?: string;
   guestCompany?: string;
   guestPhone?: string;
+  guestEmail?: string;
   guestPurpose?: string;
   hostEmployeeId?: string;
   hostEmployeeName?: string;

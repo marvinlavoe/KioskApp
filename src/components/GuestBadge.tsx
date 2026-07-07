@@ -5,7 +5,7 @@ import logo from '@/assets/myde_ghana_logo.png';
 import { getDeviceConfig } from '@/lib/device-config';
 import QRCode from 'qrcode';
 
-interface GuestBadgeData {
+export interface GuestBadgeData {
   guestName: string;
   company?: string;
   phone?: string;
@@ -204,7 +204,7 @@ export default function GuestBadge({ data, onClose }: GuestBadgeProps) {
             </div>
 
             {/* QR code for check-out */}
-            <div className="border-t border-dashed pt-3 text-center">
+            {/* <div className="border-t border-dashed pt-3 text-center">
               {qrDataUrl ? (
                 <img
                   src={qrDataUrl}
@@ -220,7 +220,7 @@ export default function GuestBadge({ data, onClose }: GuestBadgeProps) {
               )}
               <p className="text-[9px] text-muted-foreground mt-1.5 uppercase tracking-wide">Scan to check out</p>
               <p className="text-xs font-mono font-bold tracking-wider mt-0.5">{badgeCode}</p>
-            </div>
+            </div> */}
           </div>
 
           {/* Badge footer */}
