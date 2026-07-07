@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import {
   getOfflineQueue,
-  syncToServer,
+  requestSync,
   clearSyncedRecords,
   type OfflineCheckIn,
 } from '@/lib/offline-store';
@@ -47,7 +47,7 @@ export default function SyncDashboard({ open, onClose }: SyncDashboardProps) {
     hapticMedium();
     const config = getDeviceConfig();
     const url = getEffectiveServerUrl(config);
-    const result = await syncToServer(url, config.apiKey);
+    const result = await requestSync(url, config.apiKey, config.deviceId, { debounceMs: 0, source: 'manual' });
     setLastResult(result);
     if (result.synced > 0) soundSuccess();
     refresh();
@@ -140,7 +140,9 @@ export default function SyncDashboard({ open, onClose }: SyncDashboardProps) {
                       <Clock className="w-3.5 h-3.5 text-warning" />
                     )}
                     <span className="text-xs text-muted-foreground">
-                      {record.synced ? 'Synced' : 'Pending'}
+                      {record.synced
+                        ? (record.syncSource === 'manual' ? 'Synced (manual)' : 'Synced (auto)')
+                        : 'Pending'}
                     </span>
                   </div>
                 </div>

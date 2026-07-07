@@ -1,10 +1,11 @@
-import { useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Printer, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import logo from '@/assets/myde_ghana_logo.png';
 import { getDeviceConfig } from '@/lib/device-config';
+import QRCode from 'qrcode';
 
-interface GuestBadgeData {
+export interface GuestBadgeData {
   guestName: string;
   company?: string;
   phone?: string;
@@ -12,7 +13,7 @@ interface GuestBadgeData {
   hostName?: string;
   checkInTime: string;
   date: string;
-  badgeCode?: string; // unique code for QR-based check-out
+  badgeCode: string; // unique code for QR-based check-out
 }
 
 interface GuestBadgeProps {
@@ -20,17 +21,40 @@ interface GuestBadgeProps {
   onClose: () => void;
 }
 
-function generateBadgeCode(): string {
-  return `MYDE-B${Date.now().toString(36).toUpperCase()}`;
-}
-
 export default function GuestBadge({ data, onClose }: GuestBadgeProps) {
   const badgeRef = useRef<HTMLDivElement>(null);
   const config = getDeviceConfig();
-  const badgeCode = data.badgeCode || generateBadgeCode();
+  const badgeCode = useMemo(() => data.badgeCode, [data.badgeCode]);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [qrError, setQrError] = useState<string | null>(null);
 
-  // QR code image URL (using free QR API for print)
-  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(badgeCode)}&margin=4`;
+  // Fallback QR code image URL (requires network)
+  const qrImageUrl = useMemo(() => (
+    `https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(badgeCode)}&margin=4`
+  ), [badgeCode]);
+
+  // Generate QR code locally so it works even when the kiosk is offline or external URLs are blocked.
+  useEffect(() => {
+    let cancelled = false;
+    setQrDataUrl(null);
+    setQrError(null);
+
+    QRCode.toDataURL(badgeCode, {
+      width: 160,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+    }).then((url) => {
+      if (cancelled) return;
+      setQrDataUrl(url);
+    }).catch((err: any) => {
+      if (cancelled) return;
+      setQrError(err?.message || 'Failed to generate QR code');
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [badgeCode]);
 
   const handlePrint = () => {
     const printWindow = window.open('', '_blank', 'width=400,height=600');
@@ -124,7 +148,7 @@ export default function GuestBadge({ data, onClose }: GuestBadgeProps) {
           <div class="field"><div class="field-label">Date</div><div class="field-value">${data.date}</div></div>
           <div class="field"><div class="field-label">Check-In</div><div class="field-value">${data.checkInTime}</div></div>
           <div class="qr-section">
-            <img src="${qrImageUrl}" alt="QR Code" />
+            <img src="${qrDataUrl || qrImageUrl}" alt="QR Code" />
             <div class="qr-label">Scan to check out</div>
             <div class="qr-code-text">${badgeCode}</div>
           </div>
@@ -180,15 +204,23 @@ export default function GuestBadge({ data, onClose }: GuestBadgeProps) {
             </div>
 
             {/* QR code for check-out */}
-            <div className="border-t border-dashed pt-3 text-center">
-              <img
-                src={qrImageUrl}
-                alt="Check-out QR Code"
-                className="w-20 h-20 mx-auto rounded-lg"
-              />
+            {/* <div className="border-t border-dashed pt-3 text-center">
+              {qrDataUrl ? (
+                <img
+                  src={qrDataUrl}
+                  alt="Check-out QR Code"
+                  className="w-20 h-20 mx-auto rounded-lg"
+                />
+              ) : (
+                <div className="w-20 h-20 mx-auto rounded-lg bg-muted/40 border flex items-center justify-center">
+                  <span className="text-[9px] text-muted-foreground font-semibold">
+                    {qrError ? 'QR error' : 'Generating…'}
+                  </span>
+                </div>
+              )}
               <p className="text-[9px] text-muted-foreground mt-1.5 uppercase tracking-wide">Scan to check out</p>
               <p className="text-xs font-mono font-bold tracking-wider mt-0.5">{badgeCode}</p>
-            </div>
+            </div> */}
           </div>
 
           {/* Badge footer */}

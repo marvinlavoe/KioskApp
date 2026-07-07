@@ -4,6 +4,7 @@
  */
 
 import { getDeviceConfig, getEffectiveServerUrl } from '@/lib/device-config';
+import { createAuthHeaders } from '@/lib/auth';
 
 export interface GuestArrivalNotification {
   guestName: string;
@@ -18,7 +19,7 @@ export interface GuestArrivalNotification {
 
 /**
  * Notify the host employee via the admin server API.
- * POST /api/notifications/guest-arrival
+ * POST /api/hr/attendance/integrations/notifications/guest-arrival
  */
 export async function notifyHostOfGuestArrival(
   notification: GuestArrivalNotification
@@ -31,11 +32,15 @@ export async function notifyHostOfGuestArrival(
   }
 
   try {
-    const response = await fetch(`${serverUrl}/api/notifications/guest-arrival`, {
+    const baseUrl = serverUrl.replace(/\/$/, '');
+    let url = `${baseUrl}/api/hr/attendance/integrations/notifications/guest-arrival`;
+    if (import.meta.env.DEV && !url.startsWith('/api-proxy')) url = `/api-proxy/${url}`;
+
+    const response = await fetch(url, {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${config.apiKey}`,
         'Content-Type': 'application/json',
+        ...createAuthHeaders(config.apiKey),
       },
       body: JSON.stringify({
         deviceName: config.deviceName,
@@ -106,11 +111,15 @@ export async function syncPendingNotifications(): Promise<number> {
 
   for (const item of pending) {
     try {
-      const response = await fetch(`${serverUrl}/api/notifications/guest-arrival`, {
+      const baseUrl = serverUrl.replace(/\/$/, '');
+      let url = `${baseUrl}/api/hr/attendance/integrations/notifications/guest-arrival`;
+      if (import.meta.env.DEV && !url.startsWith('/api-proxy')) url = `/api-proxy/${url}`;
+
+      const response = await fetch(url, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${config.apiKey}`,
           'Content-Type': 'application/json',
+          ...createAuthHeaders(config.apiKey),
         },
         body: JSON.stringify({
           deviceName: config.deviceName,

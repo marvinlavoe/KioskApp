@@ -1,10 +1,12 @@
+import { useMemo } from 'react';
 import {
   LogIn,
   LogOut,
   UserPlus,
   Wifi,
 } from 'lucide-react';
-import { activityLog, type ActivityType } from '@/lib/activity-data';
+import { getRecentRecords } from '@/lib/offline-store';
+import type { ActivityType } from '@/lib/activity-data';
 
 const iconMap: Record<ActivityType, typeof LogIn> = {
   'employee-check-in': LogIn,
@@ -38,9 +40,24 @@ interface KioskActivityTickerProps {
 }
 
 export default function KioskActivityTicker({ maxItems = 5 }: KioskActivityTickerProps) {
-  const recentItems = activityLog
-    .filter((e) => e.date === '2026-02-08')
-    .slice(0, maxItems);
+  // Get today's date in YYYY-MM-DD format
+  const today = useMemo(() => {
+    return new Date().toISOString().split('T')[0];
+  }, []);
+
+  // Get recent records from offline store and filter for today
+  const recentItems = useMemo(() => {
+    const records = getRecentRecords(20);
+    return records
+      .filter((r) => r.timestamp.startsWith(today))
+      .slice(0, maxItems)
+      .map((r) => ({
+        id: r.id,
+        type: r.type as ActivityType,
+        personName: r.personName,
+        timestamp: new Date(r.timestamp).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
+      }));
+  }, [today, maxItems]);
 
   if (recentItems.length === 0) return null;
 

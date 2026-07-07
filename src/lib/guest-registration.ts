@@ -22,7 +22,11 @@ export interface GuestPreRegistration {
   createdBy: string; // employee or admin ID
 }
 
-// Mock pre-registrations
+// Guest checkin request type (re-export for convenience)
+export type { GuestRegistrationCheckInRequest } from './api';
+
+
+// Mock pre-registrations (fallback/server sync placeholder)
 export const guestRegistrations: GuestPreRegistration[] = [
   {
     id: 'gr1',
@@ -116,6 +120,18 @@ export function generateQrCode(): string {
   }
   return code;
 }
+
+/**
+ * Find pre-registration by QR code (mock fallback, replace with API call)
+ */
+export function findGuestPreRegistration(qrCode: string): GuestPreRegistration | null {
+  return guestRegistrations.find(r => 
+    r.qrCode.toUpperCase() === qrCode.trim().toUpperCase() && 
+    r.status === 'active' &&
+    (!r.usesRemaining || r.usesRemaining > 0)
+  ) || null;
+}
+
 
 export function getQrTypeLabel(type: QrCodeType): string {
   switch (type) {

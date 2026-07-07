@@ -11,6 +11,16 @@ export default defineConfig(({ mode }) => ({
     hmr: {
       overlay: false,
     },
+    // Proxy configuration for development to avoid CORS issues
+    // Use /api-proxy/prefix in your API calls during development
+    // e.g., fetch('/api-proxy/https://myde-erp-bknd.leanicontechnology.org/api/...')
+    proxy: {
+      '/api-proxy': {
+        target: 'https://myde-erp-bknd.leanicontechnology.org',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api-proxy\//, ''),
+      },
+    },
   },
   plugins: [react(), mode === "development" && componentTagger()].filter(Boolean),
   resolve: {

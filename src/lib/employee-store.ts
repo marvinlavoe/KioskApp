@@ -3,6 +3,8 @@
  * and caches them in localStorage for offline PIN/QR validation.
  */
 
+import { createAuthHeaders } from './auth';
+
 export interface SyncedEmployee {
   id: string;
   name: string;
@@ -43,9 +45,24 @@ export function getLastSyncTime(): string | null {
 
 // ── Validation ──
 
-export function validatePin(pin: string): SyncedEmployee | null {
+async function sha256Hex(input: string): Promise<string> {
+  if (!globalThis.crypto?.subtle) return '';
+  const data = new TextEncoder().encode(input);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest))
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export async function validatePin(pin: string): Promise<SyncedEmployee | null> {
   const employees = getLocalEmployees();
-  return employees.find(e => e.pin === pin) || null;
+  const normalized = pin.trim();
+  const hashed = await sha256Hex(normalized);
+
+  return employees.find(e => {
+    if (!e.pin) return false;
+    return e.pin === normalized || (hashed ? e.pin === hashed : false);
+  }) || null;
 }
 
 export function validateQrCode(code: string): SyncedEmployee | null {
@@ -67,13 +84,38 @@ export async function syncEmployeesFromServer(
   apiKey: string
 ): Promise<{ success: boolean; count: number; error?: string }> {
   try {
-    const response = await fetch(`${serverUrl}/api/devices/employees`, {
+    // Use the correct integrations endpoint
+    const baseUrl = serverUrl.replace(/\/$/, '');
+    let url = `${baseUrl}/api/hr/attendance/integrations/devices/employees`;
+    
+    // Use proxy in development to avoid CORS issues
+    if (import.meta.env.DEV && !url.startsWith('/api-proxy')) {
+      url = `/api-proxy/${url}`;
+    }
+    
+    const response = await fetch(url, {
       method: 'GET',
       headers: {
-        'Authorization': `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
+        ...createAuthHeaders(apiKey),
       },
     });
+
+    // Handle authentication errors specifically
+    if (response.status === 401 || response.status === 403) {
+      let errorDetails = 'Authentication failed';
+      try {
+        const errorData = await response.json();
+        errorDetails = errorData.detail || errorData.message || JSON.stringify(errorData);
+      } catch {
+        // Ignore parse errors
+      }
+      return {
+        success: false,
+        count: 0,
+        error: `Authentication error: ${errorDetails}. Please re-register the device.`,
+      };
+    }
 
     if (!response.ok) {
       throw new Error(`Server returned ${response.status}`);
@@ -84,24 +126,10 @@ export async function syncEmployeesFromServer(
     saveLocalEmployees(employees);
     return { success: true, count: employees.length };
   } catch (error) {
-    // If server is unreachable, fall back to mock data for demo
-    const { employees: mockEmployees } = await import('@/lib/mock-data');
-    const synced: SyncedEmployee[] = mockEmployees.map(emp => ({
-      id: emp.id,
-      name: emp.name,
-      email: emp.email,
-      department: emp.department,
-      position: emp.position,
-      avatar: emp.avatar,
-      pin: emp.id.replace('EMP', ''), // Demo: EMP001 → PIN 001
-      qrCode: `MYDE-${emp.id}`,
-      faceEnrolled: false,
-    }));
-    saveLocalEmployees(synced);
     return {
-      success: true,
-      count: synced.length,
-      error: 'Used demo data (server unreachable)',
+      success: false,
+      count: 0,
+      error: error instanceof Error ? error.message : 'Server unreachable',
     };
   }
 }

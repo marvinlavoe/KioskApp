@@ -28,6 +28,7 @@ import {
   saveDeviceConfig,
   clearDeviceConfig,
   testServerConnection,
+  registerDeviceWithToken,
 } from '@/lib/device-config';
 
 interface DeviceSetupPageProps {
@@ -37,13 +38,30 @@ interface DeviceSetupPageProps {
 type SetupStep = 'server' | 'device' | 'features' | 'done';
 
 export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) {
-  const [config, setConfig] = useState<DeviceConfig>(getDeviceConfig);
+  const [config, setConfig] = useState<DeviceConfig>(() => {
+    const initial = getDeviceConfig();
+    // Auto-fill serverUrl if empty and connectionType is 'url'
+    if (initial.connectionType === 'url' && !initial.serverUrl) {
+      return { ...initial, serverUrl: 'https://myde-erp-bknd.leanicontechnology.org/' };
+    }
+    return initial;
+  });
   const [step, setStep] = useState<SetupStep>('server');
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
   const update = (partial: Partial<DeviceConfig>) => {
-    setConfig(prev => ({ ...prev, ...partial }));
+    setConfig(prev => {
+      let next = { ...prev, ...partial };
+      // Auto-fill serverUrl if switching to 'url' and it's empty
+      if (
+        partial.connectionType === 'url' &&
+        (!partial.serverUrl && !prev.serverUrl)
+      ) {
+        next.serverUrl = 'https://myde-erp-bknd.leanicontechnology.org/';
+      }
+      return next;
+    });
   };
 
   const handleTestConnection = async () => {
@@ -51,14 +69,38 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
     setTestResult(null);
     const result = await testServerConnection(config);
     setTestResult(result);
+    
+    // Refresh config from localStorage to get the pairingToken
+    if (result.success) {
+      const updatedConfig = getDeviceConfig();
+      setConfig(updatedConfig);
+    }
+    
     setTesting(false);
   };
 
-  const handleSave = () => {
-    const final = { ...config, isConfigured: true };
-    saveDeviceConfig(final);
-    setStep('done');
-    setTimeout(onConfigured, 1500);
+  const handleSave = async () => {
+    setTesting(true);
+    setTestResult(null);
+    
+    // Save current config to localStorage before registration to ensure deviceName and deviceLocation are included
+    saveDeviceConfig(config);
+    
+    // Get fresh config from localStorage to ensure pairingToken is included
+    const freshConfig = getDeviceConfig();
+    setConfig(freshConfig);
+    
+    // Register device with server
+    const result = await registerDeviceWithToken(freshConfig);
+    
+    if (result.success) {
+      setTestResult({ success: true, message: result.message });
+      setStep('done');
+      setTimeout(onConfigured, 1500);
+    } else {
+      setTestResult({ success: false, message: result.message });
+    }
+    setTesting(false);
   };
 
   const handleReset = () => {
@@ -165,7 +207,7 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
                   <div>
                     <label className="text-sm font-semibold mb-1.5 block">Server URL *</label>
                     <Input
-                      placeholder="https://admin.mydeghana.com"
+                      placeholder="https://myde-erp-bknd.leanicontechnology.org/"
                       value={config.serverUrl}
                       onChange={(e) => update({ serverUrl: e.target.value })}
                       className="text-base h-12 rounded-xl"
@@ -260,7 +302,7 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
 
               <button
                 onClick={() => {
-                  update({ serverUrl: 'https://demo.mydeghana.com', apiKey: 'demo-key-12345', connectionType: 'url' });
+                  update({ serverUrl: 'https://myde-erp-bknd.leanicontechnology.org/', apiKey: 'demo-key-12345', connectionType: 'url' });
                   setStep('device');
                 }}
                 className="w-full text-sm text-muted-foreground hover:text-foreground transition-colors text-center py-2"
@@ -338,9 +380,9 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
               </div>
 
               <div className="space-y-3">
-                <FeatureToggle icon={Keyboard} title="PIN Entry" description="Employees enter numeric PIN" checked={config.enablePin} onChange={(v) => update({ enablePin: v })} />
-                <FeatureToggle icon={QrCode} title="QR Code Scan" description="Scan personal or guest QR codes" checked={config.enableQr} onChange={(v) => update({ enableQr: v })} />
                 <FeatureToggle icon={ScanFace} title="Face Recognition" description="Use device camera for face ID" checked={config.enableFace} onChange={(v) => update({ enableFace: v })} />
+                <FeatureToggle icon={Keyboard} title="PIN Entry" description="Employees enter numeric PIN" checked={config.enablePin} onChange={(v) => update({ enablePin: v })} />
+                <FeatureToggle icon={QrCode} title="QR Code Scan" description="Scan personal or guest QR codes" checked={config.enableQr} onChange={(v) => update({ enableQr: v })} />               
                 <FeatureToggle icon={Fingerprint} title="Guest Flow" description="Allow guest sign-in at this device" checked={config.enableGuestFlow} onChange={(v) => update({ enableGuestFlow: v })} />
               </div>
 
@@ -413,11 +455,11 @@ export default function DeviceSetupPage({ onConfigured }: DeviceSetupPageProps) 
                 </Button>
                 <Button
                   onClick={handleSave}
-                  disabled={!config.settingsPin || config.settingsPin.length < 4}
+                  disabled={!config.settingsPin || config.settingsPin.length < 4 || testing}
                   size="lg"
                   className="flex-1 teams-gradient text-primary-foreground border-0 h-12 rounded-xl text-base font-bold touch-manipulation shadow-lg"
                 >
-                  Save & Start
+                REGISTER DEVICE
                 </Button>
               </div>
             </div>
