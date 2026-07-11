@@ -12,16 +12,15 @@ import EmployeeModeStep from '@/components/kiosk/EmployeeModeStep';
 import EmployeeMethodStep from '@/components/kiosk/EmployeeMethodStep';
 import EmployeeMethodPanel from '@/components/kiosk/EmployeeMethodPanel';
 import GuestModeStep from '@/components/kiosk/GuestModeStep';
-import GuestCheckInMethodStep from '@/components/kiosk/GuestCheckInMethodStep';
 import GuestQrCheckIn from '@/components/kiosk/GuestQrCheckIn';
-import GuestCheckInForm from '@/components/kiosk/GuestCheckInForm';
+import SignInWizard, { type GuestSignInFormData, type GuestSignInSuccessData } from '@/components/kiosk/sign-in-wizard/SignInWizard';
 import GuestCheckOutPanel from '@/components/kiosk/GuestCheckOutPanel';
 import { findGuestPreRegistration } from '@/lib/guest-registration';
 import { addCheckIn, getOfflineQueue, requestSync, startAutoSync, stopAutoSync } from '@/lib/offline-store';
 import { getDeviceConfig, getEffectiveServerUrl } from '@/lib/device-config';
 import { soundCheckIn, soundCheckOut, soundError } from '@/lib/haptics';
 import { notifyHostOfGuestArrival } from '@/lib/host-notification';
-import { recognizeFace, type PeopleGuest, type GuestAccount } from '@/lib/api';
+import { recognizeFace, type PeopleGuest } from '@/lib/api';
 import {
   validatePin,
   validateQrCode,
@@ -73,16 +72,6 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
   const [guestCheckInError, setGuestCheckInError] = useState('');
   const [guestPhoneError, setGuestPhoneError] = useState('');
   const [guestSignOutError, setGuestSignOutError] = useState('');
-
-  // Guest form state
-  const [guestName, setGuestName] = useState('');
-  const [guestEmail, setGuestEmail] = useState('');
-  const [guestCompany, setGuestCompany] = useState('');
-  const [guestPhone, setGuestPhone] = useState('');
-  const [guestPurpose, setGuestPurpose] = useState('meeting');
-  const [guestHost, setGuestHost] = useState('');
-  const [guestHostName, setGuestHostName] = useState('');
-  const [guestNotes, setGuestNotes] = useState('');
 
   const config = getDeviceConfig();
   const effectiveServerUrl = getEffectiveServerUrl(config);
@@ -151,13 +140,6 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     setGuestQrScannerKey((k) => k + 1);
     setGuestCheckInError('');
     setGuestPhoneError('');
-    setGuestName('');
-    setGuestCompany('');
-    setGuestPhone('');
-    setGuestPurpose('meeting');
-    setGuestHost('');
-    setGuestHostName('');
-    setGuestNotes('');
     setShowBadge(false);
     setBadgeData(null);
     setRedirectSeconds(null);
@@ -401,83 +383,61 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
     if (ok) setGuestQrInput('');
   };
 
-  const handleReturningGuestSelect = useCallback((account: GuestAccount) => {
-    setGuestName(account.name);
-    setGuestEmail(account.email || '');
-    setGuestCompany(account.company || '');
-    setGuestPhone(account.phone || '');
-    setGuestPhoneError('');
-    setGuestCheckInError('');
-    if (account.purpose) setGuestPurpose(account.purpose);
-    if (account.hostEmployeeId) setGuestHost(account.hostEmployeeId);
-    setGuestHostName(account.hostEmployeeName || '');
-  }, []);
-
-  const handleGuestCheckIn = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!guestName.trim()) return;
+  const handleGuestSignIn = useCallback((data: GuestSignInFormData): { error?: string } | GuestSignInSuccessData => {
     setGuestCheckInError('');
     setGuestQrError('');
 
-    if (!isValidPhoneNumber(guestPhone)) {
-      soundError();
-      setGuestPhoneError('Please enter a valid phone number.');
-      return;
+    if (!data.name.trim()) {
+      return { error: 'Please enter your name.' };
     }
-    setGuestPhoneError('');
 
-    const lastRecord = getLatestGuestAttendanceRecord({ personName: guestName });
+    if (!isValidPhoneNumber(data.phone, !data.isReturningGuest)) {
+      return { error: 'Please enter a valid phone number.' };
+    }
+
+    const lastRecord = getLatestGuestAttendanceRecord({ personName: data.name });
     if (lastRecord?.type === 'guest-check-in') {
       soundError();
-      setGuestCheckInError('Guest is already checked in.');
-      return;
+      return { error: 'Guest is already checked in.' };
     }
 
     const now = new Date();
     const badgeCode = `MYDE-B${Date.now().toString(36).toUpperCase()}`;
 
-    // Always log locally
     logCheckIn({
       type: 'guest-check-in',
-      personName: guestName,
+      personName: data.name,
       personType: 'guest',
       method: 'form',
       badgeCode,
-      guestCompany,
-      guestPhone,
-      guestEmail,
-      guestPurpose,
-      hostEmployeeId: guestHost,
-      hostEmployeeName: guestHostName,
-      notes: guestNotes,
+      guestCompany: data.company || undefined,
+      guestPhone: data.phone,
+      guestEmail: data.email || undefined,
+      guestPurpose: data.purpose,
+      hostEmployeeId: data.hostId,
+      hostEmployeeName: data.hostName,
+      notes: data.notes || undefined,
     });
 
-    setSuccessName(guestName);
-    setSuccessIsGuest(true);
-    setSuccessMode('check-in');
-    setSuccess(true);
     soundCheckIn();
-    setBadgeData({
-      guestName,
-      company: guestCompany || undefined,
-      phone: guestPhone || undefined,
-      purpose: guestPurpose,
-      hostName: guestHostName || undefined,
+    sendHostNotification({
+      guestName: data.name,
+      company: data.company,
+      phone: data.phone,
+      purpose: data.purpose,
+      hostId: data.hostId,
+      hostName: data.hostName,
+      badgeCode,
+    });
+
+    return {
+      guestName: data.name,
+      hostName: data.hostName || undefined,
       checkInTime: now.toLocaleTimeString(),
       date: now.toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }),
-      badgeCode: badgeCode,
-    });
-    setShowBadge(true);
-    sendHostNotification({
-      guestName,
-      company: guestCompany,
-      phone: guestPhone,
-      purpose: guestPurpose,
-      hostId: guestHost,
-      hostName: guestHostName,
-      badgeCode: badgeCode
-    });
-  };
+      badgeCode,
+    };
+  }, [logCheckIn, sendHostNotification]);
 
   const handleGuestCheckOutFromList = useCallback((guest: PeopleGuest) => {
     setGuestSignOutError('');
@@ -632,10 +592,6 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
             <GuestModeStep onSelectMode={setMode} />
           )}
 
-          {userType === 'guest' && mode === 'check-in' && !guestCheckInMethod && (
-            <GuestCheckInMethodStep onSelectManualEntry={() => setGuestCheckInMethod('form')} />
-          )}
-
           {/* Guest QR Check-In */}
           {userType === 'guest' && mode === 'check-in' && guestCheckInMethod === 'qr' && (
             <GuestQrCheckIn
@@ -649,29 +605,13 @@ export default function KioskPage({ onOpenSettings }: KioskPageProps) {
             />
           )}
 
-          {/* Guest Manual Check-In Form */}
-          {userType === 'guest' && mode === 'check-in' && guestCheckInMethod === 'form' && (
-            <GuestCheckInForm
+          {/* Guest Sign-In Wizard */}
+          {userType === 'guest' && mode === 'check-in' && guestCheckInMethod !== 'qr' && (
+            <SignInWizard
               serverUrl={effectiveServerUrl}
               apiKey={config.apiKey}
-              guestName={guestName}
-              guestEmail={guestEmail}
-              guestCompany={guestCompany}
-              guestPhone={guestPhone}
-              guestPurpose={guestPurpose}
-              guestHost={guestHost}
-              guestNotes={guestNotes}
-              guestCheckInError={guestCheckInError}
-              guestPhoneError={guestPhoneError}
-              onSelectReturningGuest={handleReturningGuestSelect}
-              onNameChange={(value) => { setGuestName(value); setGuestCheckInError(''); }}
-              onEmailChange={setGuestEmail}
-              onCompanyChange={setGuestCompany}
-              onPhoneChange={(value) => { setGuestPhone(value); setGuestPhoneError(''); }}
-              onPurposeChange={setGuestPurpose}
-              onHostChange={(id, name) => { setGuestHost(id); setGuestHostName(name); }}
-              onNotesChange={setGuestNotes}
-              onSubmit={handleGuestCheckIn}
+              onSignIn={handleGuestSignIn}
+              onDone={resetAll}
             />
           )}
 

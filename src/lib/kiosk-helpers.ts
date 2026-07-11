@@ -1,12 +1,22 @@
-import { Users, Briefcase, Building2, User } from 'lucide-react';
+import {
+  Users,
+  Briefcase,
+  Package,
+  Wrench,
+  Building2,
+  PackageCheck,
+  User,
+} from 'lucide-react';
 import { getOfflineQueue } from '@/lib/offline-store';
 import { findEmployeeById } from '@/lib/employee-store';
 
 export const visitPurposes = [
   { value: 'meeting', label: 'Meeting', icon: Users },
   { value: 'interview', label: 'Interview', icon: Briefcase },
-  { value: 'delivery', label: 'Delivery / Pickup', icon: Building2 },
-  { value: 'maintenance', label: 'Maintenance', icon: Building2 },
+  { value: 'delivery', label: 'Delivery', icon: Package },
+  { value: 'maintenance', label: 'Maintenance', icon: Wrench },
+  { value: 'official-visit', label: 'Official Visit', icon: Building2 },
+  { value: 'pickup', label: 'Pickup', icon: PackageCheck },
   { value: 'other', label: 'Other', icon: User },
 ];
 
@@ -14,9 +24,9 @@ export function normalizeLookupValue(value?: string | null): string {
   return (value || '').trim().toLowerCase();
 }
 
-export function isValidPhoneNumber(phone: string): boolean {
+export function isValidPhoneNumber(phone: string, required = false): boolean {
   const trimmed = phone.trim();
-  if (!trimmed) return true; // phone number is optional
+  if (!trimmed) return !required;
   if (!/^\+?[0-9()\-\s]+$/.test(trimmed)) return false;
   const digitCount = (trimmed.match(/\d/g) || []).length;
   return digitCount >= 7 && digitCount <= 15;

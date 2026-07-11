@@ -36,6 +36,34 @@ export interface DeviceConfig {
 
 const STORAGE_KEY = 'myde-device-config';
 
+/** When true, skip device setup and open guest sign-in directly (local dev). */
+export function isSetupBypassEnabled(): boolean {
+  return import.meta.env.VITE_SKIP_DEVICE_SETUP === 'true';
+}
+
+/**
+ * Apply minimal kiosk config so the app can run without completing device setup.
+ */
+export function ensureDevKioskConfig(): DeviceConfig {
+  const config = getDeviceConfig();
+  if (config.isConfigured) return config;
+
+  const devConfig: DeviceConfig = {
+    ...config,
+    deviceName: config.deviceName || 'Dev Kiosk',
+    deviceLocation: config.deviceLocation || 'Development',
+    serverUrl:
+      config.serverUrl ||
+      import.meta.env.VITE_API_BASE_URL ||
+      'https://myde-erp-bknd.leanicontechnology.org/',
+    isConfigured: true,
+    enableGuestFlow: true,
+    kioskLockEnabled: false,
+  };
+  saveDeviceConfig(devConfig);
+  return devConfig;
+}
+
 /**
  * Generate a unique device ID
  */
